@@ -1,0 +1,345 @@
+====================================================================
+MOBILE APP API DOCUMENTATION: FIELD TRACKING & SITE VISITS
+====================================================================
+
+Hello! This document provides all the API endpoints and integration steps needed for the Mobile Application to interact with the backend Field Tracking and Site Visit features. 
+
+* Base URL: http://192.168.1.20:8000
+* Authentication: All endpoints require JWT Authentication. 
+  Ensure that the `Authorization: Bearer <token>` header is passed with every request.
+* Swagger UI / Interactive Docs: http://192.168.1.20:8000/api/docs/
+
+--------------------------------------------------------------------
+0. AUTHENTICATION & EMPLOYEE PROFILE (TEST CREDENTIALS)
+--------------------------------------------------------------------
+
+To access the APIs, the app must first authenticate the employee to receive their profile details and the JWT token.
+
+** Test Credentials for App Developer **
+- Email / Username: charlie@example.com
+- Password: password123
+(Note: You can seed this and other users by running `python manage.py seed_data` on the backend).
+
+A. Login & Get Employee Profile
+Use this endpoint to verify the employee's credentials and retrieve their basic profile information (Name, Role, etc.).
+- Endpoint: POST /api/auth/login/
+- Payload (JSON):
+  {
+    "email": "charlie@example.com",
+    "password": "password123"
+  }
+- Response:
+  {
+    "id": "employee-uuid-string",
+    "employeeId": "EMP-001",
+    "fullName": "Charlie Davis",
+    "email": "charlie@example.com",
+    "roleCode": "SALES_EXEC",
+    "departmentId": "dept-uuid",
+    "profilePhoto": null,
+    "token": {
+      "access": "eyJ0eXAi...",
+      "refresh": "eyJ0eXAi..."
+    }
+  }
+
+B. Get JWT Token
+Use this endpoint to obtain the JWT token required for all subsequent API requests.
+- Endpoint: POST /api/auth/token/
+- Payload (JSON):
+  {
+    "username": "charlie@example.com", 
+    "password": "password123"
+  }
+- Response:
+  {
+    "access": "eyJ0eXAi...",
+    "refresh": "eyJ0eXAi..."
+  }
+
+--------------------------------------------------------------------
+1. DAILY ROUTES & SITES
+--------------------------------------------------------------------
+
+A. Fetch Available Sites
+Used to fetch all available sites the employee can select to build their daily route. 
+Note: Admins can dynamically add new sites from the Web Dashboard at any time. Call this endpoint when opening the "Plan Route" screen to get the latest list.
+- Endpoint: GET /api/field-tracking/sites/
+- Response: Array of site objects (id, name, address, latitude, longitude, geofence_radius).
+
+B. Submit Daily Route Plan
+Used by the employee at the start of their day to plan their stops.
+- Endpoint: POST /api/field-tracking/routes/daily/
+- Payload (JSON):
+  {
+    "site_ids": [1, 5, 8] // IDs of the sites they plan to visit, in order
+  }
+- Response: The created `DailyRoute` object.
+
+C. Get Today's Route
+Used to load the employee's current planned route and their pending/completed stops.
+- Endpoint: GET /api/field-tracking/routes/today/
+- Response: Returns today's `DailyRoute` containing a `stops` array.
+
+--------------------------------------------------------------------
+2. DYNAMIC FORM TEMPLATE
+--------------------------------------------------------------------
+
+The Site Visit report form is 100% dynamic and configurable by Admins. The mobile app should build its UI fields directly from this schema.
+
+- Endpoint: GET /api/field-tracking/form-template/
+- Response (Example):
+  {
+    "id": 1,
+    "name": "Logicon Site Visit Report",
+    "is_active": true,
+    "schema": [
+      {
+        "id": "doc_checklist",
+        "type": "radio", 
+        "label": "Site Documentation Checklist",
+        "options": ["Maintained", "Not Maintained"]
+      }
+    ]
+  }
+How to use this: Map over the `schema` array. For each object, render a UI component matching the `type`. The `id` property is crucial—it acts as the key for submitting the answer.
+
+## 9. Offline Data Sync (Bulk)
+**Endpoint:** `POST /api/field-tracking/sync/`  
+**Description:** Use this endpoint when the app comes back online after being offline to send all cached actions at once.
+**Authentication:** Required (`Bearer <JWT>`)
+**Headers:** `Content-Type: application/json`
+
+**Request Body Example:**
+```json
+{
+  "events": [
+    {
+      "type": "check_in",
+      "site_id": 1,
+      "recorded_lat": "12.971598",
+      "recorded_lng": "77.594562",
+      "timestamp": "2026-06-04T10:00:00Z"
+    },
+    {
+      "type": "form_submit",
+      "visit_log_id": 45,
+      "report_data": {
+        "status": "In Progress",
+        "comments": "Fixed the machine."
+      },
+      "timestamp": "2026-06-04T10:15:00Z"
+    }
+  ]
+}
+```
+
+**Response Example (200 OK):**
+```json
+{
+  "message": "Sync completed",
+  "success_count": 2,
+  "error_count": 0,
+  "errors": []
+}
+```
+
+---
+
+## 10. List & Create Ad-Hoc Meetings
+
+### 10a. Fetch Previous Meetings (With Search & Filters)
+**Endpoint:** `GET /api/field-tracking/meetings/`  
+**Description:** Fetches a list of all Ad-Hoc meetings previously created by the currently logged-in employee.  
+**Query Parameters (Optional):**
+- `?status=Completed` (Filter meetings by status: Upcoming, In Progress, Completed, Cancelled)
+- `?search=Acme` (Search across client name, meeting title, or location)
+**Authentication:** Required (`Bearer <JWT>`)
+
+**Response Example (200 OK):**
+```json
+[
+  {
+    "id": 1,
+    "client_name": "Acme Corp",
+    "meeting_title": "Initial Pitch",
+    "meeting_type": "Sales",
+    "status": "Completed",
+    "date": "2026-06-04",
+    "time": "14:30:00",
+    "location_name": "Downtown Cafe",
+    "priority": "High",
+    "description": "Discussing new contract",
+    "current_lat": "12.971598",
+    "current_lng": "77.594562",
+    "destination_lat": "12.981598",
+    "destination_lng": "77.604562",
+    "eta_time": "22 mins",
+    "total_distance": "8.4 km",
+    "traffic_status": "Moderate"
+  }
+]
+```
+
+### 10b. Create Ad-Hoc Meeting
+**Endpoint:** `POST /api/field-tracking/meetings/`  
+**Description:** Use this endpoint when an employee creates a spontaneous meeting from the app.
+**Authentication:** Required (`Bearer <JWT>`)
+**Headers:** `Content-Type: application/json`
+
+**Request Body Example:**
+```json
+{
+  "client_name": "Acme Corp",
+  "meeting_title": "Initial Pitch",
+  "meeting_type": "Sales",
+  "date": "2026-06-04",
+  "time": "14:30:00",
+  "location_name": "Downtown Cafe",
+  "priority": "High",
+  "description": "Discussing new contract",
+  "current_lat": "12.971598",
+  "current_lng": "77.594562",
+  "destination_lat": "12.981598",
+  "destination_lng": "77.604562"
+}
+```
+
+**Response Example (201 Created):**
+```json
+{
+  "id": 1,
+  "client_name": "Acme Corp",
+  "meeting_title": "Initial Pitch",
+  ...
+}
+```
+
+```
+
+### 10c. Get Specific Meeting Details
+**Endpoint:** `GET /api/field-tracking/meetings/{id}/`  
+**Description:** Fetches the full details of a specific meeting (useful when the user taps on a meeting in the list).
+**Authentication:** Required (`Bearer <JWT>`)
+
+**Response Example (200 OK):**
+```json
+{
+  "id": 1,
+  "client_name": "Northwind Logistics",
+  "meeting_title": "Quarterly Operations Review",
+  "meeting_type": "On-site",
+  "date": "2026-06-04",
+  "time": "10:30:00",
+  "contact_person": "Priya Menon",
+  "designation": "VP Operations",
+  "location_name": "Tower B, Cyber Hub, Sector 24, Gurugram",
+  "priority": "High",
+  "description": "Quarterly review",
+  "current_lat": "28.495000",
+  "current_lng": "77.089000",
+  "destination_lat": "28.495200",
+  "destination_lng": "77.089500",
+  "eta_time": "22 mins",
+  "total_distance": "8.4 km",
+  "traffic_status": "Moderate"
+}
+```
+
+---
+
+## 11. Fetch Employee Profile Stats
+**Endpoint:** `GET /api/field-tracking/profile/`  
+**Description:** Fetches the logged-in employee's monthly KPIs (attendance, travels, productivity) and a list of their recent visits/meetings.
+**Authentication:** Required (`Bearer <JWT>`)
+
+**Response Example (200 OK):**
+```json
+{
+  "employee_name": "John Doe",
+  "position": "Sales Rep",
+  "department": "Sales",
+  "attendance_days": 14,
+  "total_travels": 25,
+  "productivity_percentage": 85.5,
+  "recent_visits": [
+    {
+      "type": "meeting",
+      "site_name": "Initial Pitch (Acme Corp)",
+      "time": "2026-06-04T14:30:00Z",
+      "status": "Ad-Hoc",
+      "report_data": null
+    },
+    {
+      "type": "visit",
+      "site_name": "Warehouse A",
+      "time": "2026-06-03T09:15:00Z",
+      "status": "Verified",
+      "report_data": {"status": "Complete"}
+    }
+  ]
+}
+```
+
+--------------------------------------------------------------------
+3. SITE CHECK-IN & FORM SUBMISSION WORKFLOW
+--------------------------------------------------------------------
+
+When an employee reaches a site, execute a two-step process: First, log the physical check-in. Second, submit the filled-out form and any attachments.
+
+STEP 1: Physical Check-In
+Call this the moment the employee clicks "Check In" at the site.
+- Endpoint: POST /api/field-tracking/check-in/
+- Payload (JSON):
+  {
+    "site": 5,
+    "recorded_lat": 19.0760,
+    "recorded_lng": 72.8777
+  }
+- Response: 
+  {
+    "message": "Check-in successful",
+    "visit_log_id": 14,
+    "distance": 45.2,
+    "verified": true
+  }
+CRITICAL: Save the `visit_log_id` returned in this response. You will need it for Step 2!
+
+STEP 2: Submit Form & Attachment
+After the employee fills out the dynamic form and (optionally) attaches a photo/document, submit the data.
+Since this request includes a file upload, you must use `multipart/form-data`, NOT `application/json`.
+
+- Endpoint: PATCH /api/field-tracking/visit-log/<visit_log_id>/  (Use the ID from Step 1)
+- Content-Type: multipart/form-data
+- Payload:
+  - `report_data` (Text/Stringified JSON): A JSON string where the keys are the `id`s from the Form Template schema, and the values are the employee's answers.
+  - `attachment` (File/Blob - Optional): The physical file or photo the employee uploaded.
+
+Example Mobile Implementation (JavaScript / React Native):
+---------------------------------------------------------
+const formData = new FormData();
+
+// 1. Stringify the answers object based on the schema IDs
+const answers = {
+  "doc_checklist": "Maintained"
+};
+formData.append("report_data", JSON.stringify(answers));
+
+// 2. Append the file if the user selected one
+if (userSelectedFile) {
+  formData.append("attachment", {
+    uri: userSelectedFile.uri,
+    name: "site_photo.jpg",
+    type: "image/jpeg"
+  });
+}
+
+// 3. Send the PATCH request
+await fetch(`http://192.168.1.20:8000/api/field-tracking/visit-log/${visitLogId}/`, {
+  method: 'PATCH',
+  headers: {
+    'Authorization': `Bearer ${userToken}`,
+    // The browser/fetch-environment automatically sets the multipart/form-data Content-Type header with the correct boundary!
+  },
+  body: formData
+});
