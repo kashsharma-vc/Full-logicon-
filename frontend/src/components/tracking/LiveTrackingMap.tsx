@@ -1,24 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { GoogleMap, useJsApiLoader, Marker, Polyline } from '@react-google-maps/api';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { GoogleMap, useJsApiLoader, Marker, Polyline, DirectionsRenderer } from '@react-google-maps/api';
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Navigation, Clock, MapPin, User, CheckCircle2, AlertCircle } from 'lucide-react';
+import { apiClient } from '@/services/api';
 
 class MapErrorBoundary extends React.Component<any, { hasError: boolean }> {
   constructor(props: any) {
     super(props);
     this.state = { hasError: false };
   }
-
-  static getDerivedStateFromError(error: any) {
-    return { hasError: true };
-  }
-
-  componentDidCatch(error: any, errorInfo: any) {
-    console.error("Map Error caught by boundary:", error, errorInfo);
-  }
-
+  static getDerivedStateFromError(error: any) { return { hasError: true }; }
+  componentDidCatch(error: any, errorInfo: any) { console.error("Map Error:", error, errorInfo); }
   render() {
     if (this.state.hasError) {
       return (
@@ -35,36 +29,8 @@ class MapErrorBoundary extends React.Component<any, { hasError: boolean }> {
   }
 }
 
-const containerStyle = {
-  width: '100%',
-  height: '100%'
-};
-
-const center = {
-  lat: 19.1136,
-  lng: 72.8697
-};
-
-// Mock Route Data (Mumbai area)
-const FULL_ROUTE = [
-  { lat: 19.0596, lng: 72.8295 },
-  { lat: 19.0800, lng: 72.8350 },
-  { lat: 19.0980, lng: 72.8450 },
-  { lat: 19.1136, lng: 72.8697 },
-  { lat: 19.1350, lng: 72.8480 },
-  { lat: 19.1650, lng: 72.8550 },
-  { lat: 19.1850, lng: 72.8450 },
-  { lat: 19.2050, lng: 72.8550 },
-  { lat: 19.2307, lng: 72.8567 },
-  { lat: 19.2500, lng: 72.8600 },
-];
-
-const PREDEFINED_LOCATIONS = [
-  { id: 1, name: "Site 1 - Andheri East", lat: 19.1136, lng: 72.8697 },
-  { id: 2, name: "Site 2 - Borivali West", lat: 19.2307, lng: 72.8567 }
-];
-
-const RATE_PER_KM = 5;
+const containerStyle = { width: '100%', height: '100%' };
+const defaultCenter = { lat: 19.1136, lng: 72.8697 };
 
 export function LiveTrackingMap() {
   const { isLoaded, loadError } = useJsApiLoader({
@@ -72,128 +38,139 @@ export function LiveTrackingMap() {
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ''
   });
 
-  const [detailedRoute, setDetailedRoute] = useState<any[]>(FULL_ROUTE);
-  const [currentPathIndex, setCurrentPathIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [distance, setDistance] = useState(0); // km
-  const [timeSpent, setTimeSpent] = useState(0); // minutes
-
-  const [visitedSites, setVisitedSites] = useState<number[]>([]);
-  const [activeSite, setActiveSite] = useState<any>(null);
-  
+  const [map, setMap] = useState<google.maps.Map | null>(null);
   const [employees, setEmployees] = useState<any[]>([]);
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("");
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("none");
+  const [trackingData, setTrackingData] = useState<any>(null);
+  const [viewMode, setViewMode] = useState<string>("today"); // 'today' | 'current'
+
+  const [directionsResponse, setDirectionsResponse] = useState<google.maps.DirectionsResult | null>(null);
+
+  const isInitialLoad = useRef(true);
+  const lastDirectionsQuery = useRef('');
 
   useEffect(() => {
-    import('@/services/api').then(({ apiClient }) => {
-      apiClient.get('/employees/').then((data) => {
-        if (data) {
-          const filtered = data.filter((emp: any) => 
-            emp.id !== 'admin' && 
-            emp.employeeId !== 'admin' && 
-            !emp.fullName.toLowerCase().includes('admin')
-          );
-          setEmployees(filtered);
-        }
-      });
-    });
-  }, []);
+    isInitialLoad.current = true;
+    lastDirectionsQuery.current = '';
+    setDirectionsResponse(null);
+  }, [selectedEmployeeId, viewMode]);
 
-  const getDistanceFromLatLonInKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
-    const R = 6371;
-    const dLat = (lat2 - lat1) * (Math.PI / 180);
-    const dLon = (lon2 - lon1) * (Math.PI / 180);
-    const a =
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-  };
-
+  // Fetch employees list
   useEffect(() => {
-    const fetchRoute = async () => {
-      try {
-        const coordsStr = FULL_ROUTE.map(p => `${p.lng},${p.lat}`).join(';');
-        const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordsStr}?overview=full&geometries=geojson`);
-        const data = await res.json();
-        if (data.routes && data.routes.length > 0) {
-          const highResPoints = data.routes[0].geometry.coordinates.map((c: number[]) => ({ lat: c[1], lng: c[0] }));
-          setDetailedRoute(highResPoints);
-        }
-      } catch(e) {
-        console.error("Failed to fetch route", e);
+    apiClient.get('/employees/').then((data) => {
+      if (data) {
+        const filtered = data.filter((emp: any) =>
+          emp.id !== 'admin' && emp.employeeId !== 'admin' && !emp.fullName.toLowerCase().includes('admin')
+        );
+        setEmployees(filtered);
       }
-    };
-    fetchRoute();
+    }).catch(console.error);
   }, []);
 
-  useEffect(() => {
-    if (selectedEmployeeId && selectedEmployeeId !== "none") {
-      setCurrentPathIndex(0);
-      setDistance(0);
-      setTimeSpent(0);
-      setVisitedSites([]);
-      setActiveSite(null);
-      setIsPlaying(true);
-    } else {
-      setIsPlaying(false);
-    }
-  }, [selectedEmployeeId]);
-
-  useEffect(() => {
-    let interval: any;
-    if (isPlaying && currentPathIndex < detailedRoute.length) {
-      interval = setInterval(() => {
-        setCurrentPathIndex(prev => {
-          const nextIndex = prev + 1;
-          if (nextIndex >= detailedRoute.length) {
-            setIsPlaying(false);
-            return prev;
+  // Fetch real live tracking data for the selected employee
+  const fetchLiveTrackingData = useCallback(async () => {
+    if (!selectedEmployeeId || selectedEmployeeId === "none") {
+      try {
+        const response = await apiClient.get('/field-tracking/admin/live/');
+        setTrackingData({ all_employees: response });
+        if (map && window.google) {
+          const bounds = new window.google.maps.LatLngBounds();
+          let hasPoints = false;
+          response.forEach((emp: any) => {
+            if (emp.current_location) {
+              bounds.extend(new window.google.maps.LatLng(Number(emp.current_location.lat), Number(emp.current_location.lng)));
+              hasPoints = true;
+            }
+          });
+          if (hasPoints && isInitialLoad.current) {
+            map.fitBounds(bounds);
+            isInitialLoad.current = false;
           }
-          
-          const nextPoint = detailedRoute[nextIndex];
-          const lastPoint = detailedRoute[prev];
-          
-          if (lastPoint && nextPoint) {
-             const dist = getDistanceFromLatLonInKm(lastPoint.lat, lastPoint.lng, nextPoint.lat, nextPoint.lng);
-             setDistance(d => d + dist);
-             setTimeSpent(t => t + (dist / 30) * 60);
-
-             const siteMatch = PREDEFINED_LOCATIONS.find(loc => 
-               getDistanceFromLatLonInKm(loc.lat, loc.lng, nextPoint.lat, nextPoint.lng) < 0.1
-             );
-
-             if (siteMatch && !visitedSites.includes(siteMatch.id)) {
-                setIsPlaying(false);
-                setActiveSite(siteMatch);
-                
-                setTimeout(() => {
-                   setVisitedSites(prevSites => [...prevSites, siteMatch.id]);
-                   setActiveSite(null);
-                   setIsPlaying(true);
-                }, 3000);
-             }
-          }
-          return nextIndex;
-        });
-      }, 50);
+        }
+      } catch (e) { console.error(e); }
+      setDirectionsResponse(null);
+      return;
     }
-    return () => clearInterval(interval);
-  }, [isPlaying, currentPathIndex, detailedRoute, visitedSites]);
+    try {
+      const response = await apiClient.get(`/field-tracking/admin/live/${selectedEmployeeId}/`);
+      setTrackingData(response);
 
-  const currentPath = detailedRoute.slice(0, currentPathIndex + 1);
-  const currentLocation = currentPath[currentPathIndex];
-  
-  const nextDestination = PREDEFINED_LOCATIONS.find(loc => !visitedSites.includes(loc.id) && loc.id !== activeSite?.id);
-  let distanceToNext = 0;
-  let etaToNext = 0;
-  if (nextDestination && currentLocation) {
-    distanceToNext = getDistanceFromLatLonInKm(currentLocation.lat, currentLocation.lng, nextDestination.lat, nextDestination.lng);
-    etaToNext = (distanceToNext / 30) * 60;
-  }
+      // Calculate directions to current meeting
+      if (window.google) {
+        const inProgress = response.meetings?.find((m: any) => m.status === 'In Progress');
+        const upcoming = response.meetings?.find((m: any) => m.status === 'Upcoming');
+        const activeMeeting = inProgress || upcoming;
 
-  const empName = employees.find(e => e.employeeId === selectedEmployeeId)?.fullName || "Employee";
+        if (response.current_location && activeMeeting && activeMeeting.destination_lat) {
+          const queryKey = `${response.current_location.lat},${response.current_location.lng}-${activeMeeting.destination_lat},${activeMeeting.destination_lng}`;
+          if (lastDirectionsQuery.current !== queryKey) {
+            lastDirectionsQuery.current = queryKey;
+            const directionsService = new window.google.maps.DirectionsService();
+            directionsService.route(
+              {
+                origin: { lat: Number(response.current_location.lat), lng: Number(response.current_location.lng) },
+                destination: { lat: Number(activeMeeting.destination_lat), lng: Number(activeMeeting.destination_lng) },
+                travelMode: window.google.maps.TravelMode.DRIVING,
+              },
+              (result, status) => {
+                if (status === window.google.maps.DirectionsStatus.OK && result) {
+                  setDirectionsResponse(result);
+                } else {
+                  console.error("Directions request failed due to " + status);
+                }
+              }
+            );
+          }
+        } else {
+          lastDirectionsQuery.current = '';
+          setDirectionsResponse(null);
+        }
+      }
+
+      // Auto-adjust map bounds if not using DirectionsRenderer bounds
+      if (map && window.google && !directionsResponse) {
+        const bounds = new window.google.maps.LatLngBounds();
+        let hasPoints = false;
+
+        if (response.current_location) {
+          bounds.extend(new window.google.maps.LatLng(response.current_location.lat, response.current_location.lng));
+          hasPoints = true;
+        }
+
+        if (viewMode === 'today') {
+          response.meetings?.forEach((m: any) => {
+            if (m.destination_lat && m.destination_lng) {
+              bounds.extend(new window.google.maps.LatLng(Number(m.destination_lat), Number(m.destination_lng)));
+              hasPoints = true;
+            }
+          });
+          response.visit_logs?.forEach((v: any) => {
+            if (v.latitude && v.longitude) {
+              bounds.extend(new window.google.maps.LatLng(Number(v.latitude), Number(v.longitude)));
+              hasPoints = true;
+            }
+          });
+        }
+
+        if (hasPoints && isInitialLoad.current) {
+          map.fitBounds(bounds);
+          isInitialLoad.current = false;
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch live tracking data", e);
+    }
+  }, [selectedEmployeeId, map, viewMode, directionsResponse]);
+
+  useEffect(() => {
+    fetchLiveTrackingData();
+    const intervalId = setInterval(fetchLiveTrackingData, 15000);
+    return () => clearInterval(intervalId);
+  }, [fetchLiveTrackingData]);
+
+  const onMapLoad = useCallback((mapInstance: google.maps.Map) => {
+    setMap(mapInstance);
+  }, []);
 
   if (loadError) {
     return (
@@ -201,10 +178,48 @@ export function LiveTrackingMap() {
         <div className="text-center p-6 bg-white rounded-xl shadow-lg border border-red-200">
           <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
           <h3 className="text-lg font-bold text-slate-800 mb-2">Map Loading Error</h3>
-          <p className="text-slate-600 mb-4 max-w-md">Google Maps could not be loaded. Please ensure your API key is valid, the Maps JavaScript API is activated in Google Cloud, and no ad blockers are preventing the connection.</p>
+          <p className="text-slate-600 mb-4 max-w-md">Google Maps could not be loaded. Please ensure your API key is valid.</p>
         </div>
       </div>
     );
+  }
+
+  const empName = employees.find(e => e.employeeId === selectedEmployeeId || e.id === selectedEmployeeId)?.fullName || "Employee";
+
+  const currentLocation = trackingData?.current_location;
+  let meetings = trackingData?.meetings || [];
+  const visitLogs = trackingData?.visit_logs || [];
+  const status = trackingData?.status || "Offline";
+
+  const activeMeeting = meetings.find((m: any) => m.status === 'In Progress') || meetings.find((m: any) => m.status === 'Upcoming');
+
+  if (viewMode === 'current') {
+    meetings = activeMeeting ? [activeMeeting] : [];
+  }
+
+  const getMarkerIcon = (statusStr: string) => {
+    if (statusStr === 'Completed') return 'http://maps.google.com/mapfiles/ms/icons/green-dot.png';
+    if (statusStr === 'In Progress') return 'http://maps.google.com/mapfiles/ms/icons/orange-dot.png';
+    if (statusStr === 'Delayed') return 'http://maps.google.com/mapfiles/ms/icons/yellow-dot.png';
+    return 'http://maps.google.com/mapfiles/ms/icons/red-dot.png';
+  };
+
+  const pathPoints: any[] = [];
+  if (viewMode === 'today') {
+    visitLogs.forEach((v: any) => {
+      if (v.latitude && v.longitude) {
+        pathPoints.push({ lat: Number(v.latitude), lng: Number(v.longitude), time: new Date(v.check_in_time).getTime() });
+      }
+    });
+    trackingData?.meetings?.forEach((m: any) => {
+      if (m.current_lat && m.current_lng) {
+        pathPoints.push({ lat: Number(m.current_lat), lng: Number(m.current_lng), time: new Date(`1970-01-01T${m.time}`).getTime() });
+      }
+    });
+    pathPoints.sort((a, b) => a.time - b.time);
+    if (currentLocation) {
+      pathPoints.push({ lat: Number(currentLocation.lat), lng: Number(currentLocation.lng), time: Infinity });
+    }
   }
 
   return (
@@ -213,59 +228,85 @@ export function LiveTrackingMap() {
         <MapErrorBoundary>
           <GoogleMap
             mapContainerStyle={containerStyle}
-            center={center}
+            center={defaultCenter}
             zoom={11}
-            options={{
-              disableDefaultUI: true,
-              zoomControl: true,
-            }}
+            onLoad={onMapLoad}
+            options={{ disableDefaultUI: true, zoomControl: true }}
           >
-            {/* Predefined Location Checkpoints */}
-            {PREDEFINED_LOCATIONS.map(loc => {
-              const isVisited = visitedSites.includes(loc.id);
-              const isCurrent = activeSite?.id === loc.id;
-              const iconUrl = isVisited 
-                ? 'http://maps.google.com/mapfiles/ms/icons/green-dot.png' 
-                : isCurrent 
-                ? 'http://maps.google.com/mapfiles/ms/icons/orange-dot.png' 
-                : 'http://maps.google.com/mapfiles/ms/icons/red-dot.png';
-              
-              return (
-                <Marker 
-                  key={loc.id} 
-                  position={{ lat: loc.lat, lng: loc.lng }}
-                  icon={iconUrl}
-                  title={loc.name}
-                />
-              );
-            })}
-
-            {/* Full Route Line (Faded) */}
-            {detailedRoute && detailedRoute.length > 0 && (
-              <Polyline 
-                path={detailedRoute.map(p => ({ lat: p.lat, lng: p.lng }))} 
-                options={{ strokeColor: "#94a3b8", strokeOpacity: 0.4, strokeWeight: 5 }} 
-              />
-            )}
-
-            {/* Traversed Route Line */}
-            {currentPath && currentPath.length > 0 && (
-              <Polyline 
-                path={currentPath.map(p => ({ lat: p.lat, lng: p.lng }))} 
-                options={{ strokeColor: "#3b82f6", strokeOpacity: 1.0, strokeWeight: 6 }} 
-              />
-            )}
-            
-            {/* Current Location Marker */}
-            {currentLocation && selectedEmployeeId && (
-              <Marker 
-                position={{ lat: currentLocation.lat, lng: currentLocation.lng }} 
-                icon={{
-                  url: 'http://maps.google.com/mapfiles/ms/icons/blue-dot.png'
+            {/* Live Directions Route */}
+            {directionsResponse && (
+              <DirectionsRenderer
+                directions={directionsResponse}
+                options={{
+                  suppressMarkers: true,
+                  preserveViewport: true, // Do not auto-zoom to directions
+                  polylineOptions: { strokeColor: "#3b82f6", strokeWeight: 6, strokeOpacity: 0.8 }
                 }}
-                title={empName}
               />
             )}
+
+            {/* AdHocMeeting Markers */}
+            {meetings.map((m: any) => m.destination_lat && m.destination_lng ? (
+              <Marker
+                key={`meeting-${m.id}`}
+                position={{ lat: Number(m.destination_lat), lng: Number(m.destination_lng) }}
+                icon={getMarkerIcon(m.status)}
+                title={`Meeting: ${m.meeting_title} (${m.status})`}
+              />
+            ) : null)}
+
+            {/* Today's History Log */}
+            {viewMode === 'today' && visitLogs.map((v: any) => v.latitude && v.longitude ? (
+              <Marker
+                key={`visit-${v.id}`}
+                position={{ lat: Number(v.latitude), lng: Number(v.longitude) }}
+                icon="http://maps.google.com/mapfiles/ms/icons/purple-dot.png"
+                title={`Visit: ${v.site_name}`}
+              />
+            ) : null)}
+
+            {viewMode === 'today' && trackingData?.meetings?.map((m: any) => m.current_lat && m.current_lng ? (
+              <Marker
+                key={`meeting-start-${m.id}`}
+                position={{ lat: Number(m.current_lat), lng: Number(m.current_lng) }}
+                icon="http://maps.google.com/mapfiles/ms/icons/yellow-dot.png"
+                title={`Started Meeting from here: ${m.meeting_title}`}
+              />
+            ) : null)}
+
+            {viewMode === 'today' && pathPoints.length > 1 && (
+              <Polyline
+                path={pathPoints.map(p => ({ lat: p.lat, lng: p.lng }))}
+                options={{ strokeColor: "#9ca3af", strokeOpacity: 0.5, strokeWeight: 3, borderStyle: 'dashed' }}
+              />
+            )}
+
+            {/* Current Location Marker - Animated Real Estate Agent/Broker Icon */}
+            {currentLocation && selectedEmployeeId !== "none" && (
+              <Marker
+                position={{ lat: Number(currentLocation.lat), lng: Number(currentLocation.lng) }}
+                icon={{
+                  url: '/employee-marker.png',
+                  scaledSize: window.google ? new window.google.maps.Size(40, 40) : undefined
+                }}
+                animation={window.google ? window.google.maps.Animation.BOUNCE : undefined}
+                title={`${empName}'s Latest Location`}
+              />
+            )}
+
+            {/* All Employees Markers (when none selected) */}
+            {selectedEmployeeId === "none" && trackingData?.all_employees?.map((emp: any) => emp.current_location ? (
+              <Marker
+                key={`all-emp-${emp.employee_id}`}
+                position={{ lat: Number(emp.current_location.lat), lng: Number(emp.current_location.lng) }}
+                icon={{
+                  url: '/employee-marker.png',
+                  scaledSize: window.google ? new window.google.maps.Size(40, 40) : undefined
+                }}
+                animation={window.google ? window.google.maps.Animation.BOUNCE : undefined}
+                title={`${emp.employee_name} (${emp.status})`}
+              />
+            ) : null)}
           </GoogleMap>
         </MapErrorBoundary>
       ) : (
@@ -275,7 +316,7 @@ export function LiveTrackingMap() {
       )}
 
       {/* Dashboard Overlay */}
-      <div className="absolute bottom-4 left-4 right-4 md:left-auto md:right-8 md:top-8 md:bottom-auto md:w-80 z-[10]">
+      <div className="absolute bottom-4 left-4 right-4 md:left-auto md:right-8 md:top-8 md:bottom-auto md:w-80 z-[10] max-h-[90%] overflow-y-auto">
         <Card className="glass-card shadow-2xl border border-white/20 dark:border-white/10 backdrop-blur-md">
           <CardContent className="p-5 space-y-4">
             <div className="flex justify-between items-center mb-2">
@@ -283,9 +324,9 @@ export function LiveTrackingMap() {
                 <Navigation className="w-5 h-5 text-primary" />
                 Live Tracking
               </h3>
-              {selectedEmployeeId && (
-                <Badge variant={isPlaying ? "default" : "secondary"} className={isPlaying ? "animate-pulse bg-success" : ""}>
-                  {isPlaying ? "Traveling" : activeSite ? "On Site" : "Offline"}
+              {selectedEmployeeId !== "none" && (
+                <Badge variant={status === "Traveling" || status === "At Site" ? "default" : "secondary"}>
+                  {status}
                 </Badge>
               )}
             </div>
@@ -301,55 +342,72 @@ export function LiveTrackingMap() {
                 <SelectContent>
                   <SelectItem value="none">None (Stop Tracking)</SelectItem>
                   {employees.map(emp => (
-                    <SelectItem key={emp.employeeId} value={emp.employeeId}>
-                      {emp.fullName} ({emp.employeeId})
+                    <SelectItem key={emp.employeeId || emp.id} value={emp.id.toString()}>
+                      {emp.fullName} ({emp.employeeId || emp.id})
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
 
-            {selectedEmployeeId && selectedEmployeeId !== "none" && (
+            {selectedEmployeeId !== "none" && (
+              <div className="mb-4">
+                <p className="text-xs text-muted-foreground mb-1">Map View Filter</p>
+                <Select value={viewMode} onValueChange={setViewMode}>
+                  <SelectTrigger className="bg-background w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="today">View All Today's History</SelectItem>
+                    <SelectItem value="current">View Current Meeting Only</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {selectedEmployeeId !== "none" && trackingData && (
               <>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground flex items-center gap-1">
-                      <MapPin className="w-3 h-3" /> Distance
+                      <MapPin className="w-3 h-3" /> Meetings
                     </p>
-                    <p className="font-semibold text-lg">{distance.toFixed(2)} km</p>
+                    <p className="font-semibold text-lg">{trackingData.meetings?.length || 0}</p>
                   </div>
                   <div className="space-y-1">
                     <p className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> Duration
+                      <CheckCircle2 className="w-3 h-3" /> Completed
                     </p>
-                    <p className="font-semibold text-lg">{timeSpent.toFixed(0)} mins</p>
+                    <p className="font-semibold text-lg">{trackingData.meetings?.filter((m: any) => m.status === 'Completed').length || 0}</p>
                   </div>
                 </div>
 
-                {nextDestination && !activeSite && (
-                  <div className="pt-3 border-t border-border">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <p className="text-xs font-semibold text-primary mb-1 uppercase tracking-wider">Next Destination</p>
-                        <p className="text-sm font-medium">{nextDestination.name}</p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          {distanceToNext.toFixed(1)} km away • ~{etaToNext.toFixed(0)} mins ETA
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                <div className="space-y-3">
+                  {meetings.map((m: any) => {
+                    let colorClass = "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400";
+                    let icon = <MapPin className="w-4 h-4" />;
+                    if (m.status === 'Completed') {
+                      colorClass = "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400";
+                      icon = <CheckCircle2 className="w-4 h-4" />;
+                    } else if (m.status === 'In Progress') {
+                      colorClass = "bg-orange-500/10 border-orange-500/30 text-orange-600 dark:text-orange-400";
+                      icon = <Clock className="w-4 h-4" />;
+                    } else if (m.status === 'Delayed') {
+                      colorClass = "bg-yellow-500/10 border-yellow-500/30 text-yellow-600 dark:text-yellow-400";
+                    }
 
-                {activeSite && (
-                  <div className="pt-3 border-t border-border animate-in slide-in-from-bottom-4">
-                    <div className="p-3 bg-green-500/10 rounded-lg border border-green-500/30 text-center">
-                      <p className="text-sm font-semibold text-green-600 dark:text-green-400 mb-1 flex items-center justify-center gap-1">
-                        <CheckCircle2 className="w-4 h-4" /> Destination Reached!
-                      </p>
-                      <p className="text-xs text-muted-foreground">{empName} is currently at {activeSite.name}</p>
-                    </div>
-                  </div>
-                )}
+                    return (
+                      <div key={m.id} className="pt-3 border-t border-border animate-in slide-in-from-bottom-4">
+                        <div className={`p-3 rounded-lg border text-center ${colorClass}`}>
+                          <p className="text-sm font-semibold mb-1 flex items-center justify-center gap-1">
+                            {icon} {m.meeting_title} ({m.status})
+                          </p>
+                          <p className="text-xs text-muted-foreground">{m.client_name}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </>
             )}
           </CardContent>

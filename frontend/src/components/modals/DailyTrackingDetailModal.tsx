@@ -65,6 +65,7 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import api from "@/lib/api";
 import { RouteReplayMap } from "@/components/tracking/RouteReplayMap";
+import { ReportViewModal } from "@/components/tracking/ReportViewModal";
 
 interface VendorContact {
   name: string;
@@ -81,6 +82,7 @@ interface TaskEntry {
   status: "Pending" | "Completed" | "In Progress" | "Escalated";
   proofSubmitted: boolean;
   proofUrl?: string;
+  reportData?: any;
   notes: string;
   location?: string;
   coordinates?: { lat: number; lng: number };
@@ -124,180 +126,11 @@ interface PerformanceMetrics {
 interface DailyTrackingDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
-  employeeId: string;
+  employeeData: any;
   date: string;
 }
 
-// Mock data for demonstration - Agriculture Sales
-const mockEmployee: EmployeeDetails = {
-  id: "1",
-  name: "Ramesh Yadav",
-  role: "Field Sales Executive",
-  department: "Agri Sales",
-  checkInTime: "07:30 AM",
-  checkOutTime: "06:45 PM",
-  workMode: "Field",
-  currentStatus: "Active",
-  currentLocation: { lat: 22.7196, lng: 75.8577, address: "Krishi Mandi, Indore" },
-};
 
-const mockTasks: TaskEntry[] = [
-  {
-    id: "t1",
-    taskName: "Dealer Visit - Krishi Seva Kendra",
-    taskType: "Visit",
-    startTime: "08:00 AM",
-    endTime: "09:30 AM",
-    status: "Completed",
-    proofSubmitted: true,
-    proofUrl: "/proof-1.jpg",
-    notes: "Delivered 50 bags DAP fertilizer. Collected payment of ₹74,500.",
-    location: "Krishi Seva Kendra, Indore",
-    coordinates: { lat: 22.7196, lng: 75.8577 },
-    distance: 12.5,
-    fuelExpense: 125,
-    foodExpense: 80,
-    vendorContact: {
-      name: "Rajesh Sharma",
-      phone: "+91 98765 43210",
-      isVerified: true,
-    },
-  },
-  {
-    id: "t2",
-    taskName: "Farmer Demo - Hybrid Seeds",
-    taskType: "Visit",
-    startTime: "10:00 AM",
-    endTime: "11:30 AM",
-    status: "Completed",
-    proofSubmitted: true,
-    proofUrl: "/proof-2.jpg",
-    notes: "Conducted demo for Namdhari 585 tomato seeds. 12 farmers attended.",
-    location: "Village Rajpur, Dewas",
-    coordinates: { lat: 22.9676, lng: 76.0534 },
-    distance: 18.3,
-    fuelExpense: 183,
-    foodExpense: 120,
-    vendorContact: {
-      name: "Mohan Patidar",
-      phone: "+91 87654 32109",
-      isVerified: true,
-    },
-  },
-  {
-    id: "t3",
-    taskName: "Follow-up Call - Pending Order",
-    taskType: "Call",
-    startTime: "12:00 PM",
-    endTime: "12:20 PM",
-    status: "Completed",
-    proofSubmitted: true,
-    notes: "Confirmed order of 100L Chlorpyrifos for next week delivery.",
-    distance: 0,
-    fuelExpense: 0,
-    foodExpense: 0,
-    vendorContact: {
-      name: "Pradeep Gupta",
-      phone: "+91 76543 21098",
-      isVerified: false,
-    },
-  },
-  {
-    id: "t4",
-    taskName: "Distributor Visit - Agri Mart Distribution",
-    taskType: "Visit",
-    startTime: "01:00 PM",
-    endTime: "02:30 PM",
-    status: "Completed",
-    proofSubmitted: true,
-    proofUrl: "/proof-3.jpg",
-    notes: "Met with distributor Mr. Suresh Agarwal. Discussed bulk order of 200 bags Urea, 100 bags MOP. Negotiated 5% volume discount. Confirmed credit terms of 30 days.",
-    location: "Agri Mart Distribution Hub, Rau, Indore",
-    coordinates: { lat: 22.6574, lng: 75.7926 },
-    distance: 15.8,
-    fuelExpense: 158,
-    foodExpense: 100,
-    vendorContact: {
-      name: "Suresh Agarwal",
-      phone: "+91 99887 76655",
-      isVerified: true,
-    },
-  },
-  {
-    id: "t5",
-    taskName: "Crop Issue - Pest Infestation",
-    taskType: "Issue",
-    startTime: "03:00 PM",
-    endTime: "04:00 PM",
-    status: "Escalated",
-    proofSubmitted: false,
-    notes: "Severe whitefly attack on cotton crop. Recommended Imidacloprid spray. Needs agronomist visit.",
-    location: "Farm - Mohan Patel, Ujjain",
-    coordinates: { lat: 23.1793, lng: 75.7849 },
-    distance: 22.4,
-    fuelExpense: 224,
-    foodExpense: 50,
-    vendorContact: {
-      name: "Mohan Patel",
-      phone: "+91 88776 65544",
-      isVerified: true,
-    },
-  },
-  {
-    id: "t6",
-    taskName: "New Dealer Onboarding",
-    taskType: "Follow-up",
-    startTime: "04:30 PM",
-    endTime: null,
-    status: "In Progress",
-    proofSubmitted: false,
-    notes: "Collecting documents for new dealer registration - Agri Inputs Store.",
-    distance: 0,
-    fuelExpense: 0,
-    foodExpense: 0,
-    vendorContact: {
-      name: "Vikram Singh",
-      phone: "+91 77665 54433",
-      isVerified: false,
-    },
-  },
-  {
-    id: "t7",
-    taskName: "Fertilizer Stock Check - Mandi",
-    taskType: "Visit",
-    startTime: "05:30 PM",
-    endTime: null,
-    status: "Pending",
-    proofSubmitted: false,
-    notes: "Scheduled stock audit at Krishi Mandi warehouse.",
-    location: "Krishi Mandi, Indore",
-    coordinates: { lat: 22.7196, lng: 75.8577 },
-    distance: 0,
-    fuelExpense: 0,
-    foodExpense: 0,
-    vendorContact: {
-      name: "Anil Verma",
-      phone: "+91 66554 43322",
-      isVerified: true,
-    },
-  },
-];
-
-const mockDailyExpenses: DailyExpenses = {
-  foodAllowance: 350,
-  totalFuelExpense: 690,
-  totalFoodExpense: 350,
-  miscExpense: 50,
-  totalExpense: 1440,
-};
-
-interface MockReceipt {
-  id: string;
-  preview: string;
-  amount: number;
-  vendor: string;
-  time: string;
-}
 
 const mockFuelReceipts: MockReceipt[] = [
   {
@@ -339,16 +172,6 @@ const mockFoodReceipts: MockReceipt[] = [
     time: "04:15 PM"
   }
 ];
-
-const mockMetrics: PerformanceMetrics = {
-  totalDistance: 69.0,
-  idleTime: 18,
-  planVsActual: 105,
-  tasksCompleted: 5,
-  totalTasks: 7,
-  avgTaskDuration: 72,
-  punctualityScore: 98,
-};
 
 const getStatusColor = (status: TaskEntry["status"]) => {
   switch (status) {
@@ -394,13 +217,14 @@ const getStatusIcon = (status: EmployeeDetails["currentStatus"]) => {
 export function DailyTrackingDetailModal({
   isOpen,
   onClose,
-  employeeId,
+  employeeData,
   date,
 }: DailyTrackingDetailModalProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedTask, setSelectedTask] = useState<TaskEntry | null>(null);
-  
+  const [viewingReportTask, setViewingReportTask] = useState<TaskEntry | null>(null);
+
   // Receipt preview state (admin view-only mode)
   const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
 
@@ -411,48 +235,52 @@ export function DailyTrackingDetailModal({
   const [currentStopIndex, setCurrentStopIndex] = useState(-1);
   const replayIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // --- NEW DJANGO DATA FETCHING ---
-  const { data: trackingData, isLoading } = useQuery({
-    queryKey: ["dailyTracking", employeeId, date],
-    queryFn: async () => {
-      // Make sure this matches your actual endpoint
-        const response = await api.get(`/field-tracking/admin/live/${employeeId}/`);
-      return response.data;
-    },
-    enabled: isOpen && !!employeeId && !!date, 
-  });
+  const isLoading = false;
 
-  // Fallback to mock data if backend isn't ready
-  const employee = trackingData ? {
-    id: trackingData.employee_id,
-    name: trackingData.employee_name,
-    role: "Employee",
+  const employee = employeeData ? {
+    id: employeeData.employee_id,
+    name: employeeData.employee_name,
+    role: employeeData.role || "Employee",
     department: "Sales",
-    checkInTime: trackingData.visit_logs?.[0]?.check_in_time ? new Date(trackingData.visit_logs[0].check_in_time).toLocaleTimeString() : "N/A",
+    checkInTime: employeeData.timeline?.[0] ? new Date(employeeData.timeline[0].time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "--",
     checkOutTime: null,
     workMode: "Field",
-    currentStatus: trackingData.status,
-    currentLocation: trackingData.current_location,
-  } : mockEmployee;
+    currentStatus: employeeData.status || "Offline",
+    currentLocation: employeeData.current_location,
+  } : {
+    id: "1", name: "Unknown", role: "Unknown", department: "Unknown", checkInTime: "--", checkOutTime: null, workMode: "Field", currentStatus: "Offline", currentLocation: undefined
+  } as any;
 
-  const tasks = trackingData && trackingData.visit_logs ? trackingData.visit_logs.map((v: any, index: number) => ({
-    id: v.id.toString(),
-    taskName: v.site_name,
-    taskType: "Visit",
-    startTime: new Date(v.check_in_time).toLocaleTimeString(),
-    endTime: null,
-    status: "Completed",
-    proofSubmitted: true,
-    location: v.site_name,
-    coordinates: { lat: v.latitude, lng: v.longitude },
-    distance: 0,
-    travelMode: v.travel_mode,
-    isVerified: v.is_verified,
-    reportData: v.report_data,
-  })) : mockTasks;
-  
-  const metrics = trackingData?.metrics || mockMetrics;
-  const dailyExpenses = trackingData?.dailyExpenses || mockDailyExpenses;
+  const tasks = employeeData?.timeline?.map((t: any) => ({
+    id: t.id,
+    taskName: t.type === 'Meeting' ? t.site_name : `Check-in: ${t.site_name}`,
+    taskType: t.type,
+    startTime: new Date(t.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    endTime: t.type === 'Meeting' && t.status === 'Completed' ? new Date(t.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null,
+    status: t.status,
+    proofSubmitted: !!t.attachment_url || !!t.report_data,
+    proofUrl: t.attachment_url,
+    reportData: t.report_data,
+    notes: t.client_name ? `Client: ${t.client_name}` : '',
+    distance: t.distance_km || 0,
+    fuelExpense: t.fuel_cost || 0,
+    fuelApproved: t.fuel_approved,
+    coordinates: t.lat ? { lat: Number(t.lat), lng: Number(t.lng) } : undefined,
+    isMeeting: t.type === 'Meeting'
+  })) || [];
+
+  const metrics = {
+    totalDistance: employeeData?.total_distance || 0,
+    idleTime: 0,
+    planVsActual: employeeData?.total_events > 0 ? Math.round((employeeData.completed_events / employeeData.total_events) * 100) : 0,
+    tasksCompleted: employeeData?.completed_events || 0,
+    totalTasks: employeeData?.total_events || 0,
+    avgTaskDuration: 45,
+    punctualityScore: 100,
+  };
+  const dailyExpenses = {
+    totalFuelExpense: tasks.reduce((acc: number, t: any) => acc + (t.fuelExpense || 0), 0)
+  } as any;
 
   // Route stops for replay animation
   const routeStops = tasks.filter((t: TaskEntry) => t.coordinates).map((task: TaskEntry, index: number) => ({
@@ -475,17 +303,17 @@ export function DailyTrackingDetailModal({
   // Calculate current position based on replay progress
   const getCurrentReplayPosition = () => {
     if (routeStops.length === 0) return { left: 10, top: 75 };
-    
+
     const totalStops = routeStops.length;
     const progressPerStop = 100 / totalStops;
     const currentIndex = Math.min(Math.floor(replayProgress / progressPerStop), totalStops - 1);
     const nextIndex = Math.min(currentIndex + 1, totalStops - 1);
-    
+
     const stopProgress = (replayProgress % progressPerStop) / progressPerStop;
-    
+
     const currentPos = routeStops[currentIndex].position;
     const nextPos = routeStops[nextIndex].position;
-    
+
     return {
       left: currentPos.left + (nextPos.left - currentPos.left) * stopProgress,
       top: currentPos.top + (nextPos.top - currentPos.top) * stopProgress,
@@ -728,22 +556,20 @@ export function DailyTrackingDetailModal({
                     <Card className="bg-card/50">
                       <CardContent className="p-3 flex items-center gap-3">
                         <div
-                          className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-                            employee.currentStatus === "Active"
+                          className={`w-9 h-9 rounded-lg flex items-center justify-center ${employee.currentStatus === "Active"
                               ? "bg-success/10"
                               : employee.currentStatus === "Idle"
-                              ? "bg-warning/10"
-                              : "bg-muted"
-                          }`}
+                                ? "bg-warning/10"
+                                : "bg-muted"
+                            }`}
                         >
                           <Activity
-                            className={`w-4 h-4 ${
-                              employee.currentStatus === "Active"
+                            className={`w-4 h-4 ${employee.currentStatus === "Active"
                                 ? "text-success"
                                 : employee.currentStatus === "Idle"
-                                ? "text-warning"
-                                : "text-muted-foreground"
-                            }`}
+                                  ? "text-warning"
+                                  : "text-muted-foreground"
+                              }`}
                           />
                         </div>
                         <div>
@@ -935,15 +761,15 @@ export function DailyTrackingDetailModal({
                                           <Paperclip className="w-3 h-3 mr-1" />
                                           Yes
                                         </Badge>
-                                        {task.proofUrl && (
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7"
-                                          >
-                                            <Eye className="w-3.5 h-3.5" />
-                                          </Button>
-                                        )}
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          className="h-7 text-xs bg-primary/10 text-primary border-primary/20 hover:bg-primary/20"
+                                          onClick={() => setViewingReportTask(task)}
+                                        >
+                                          <Eye className="w-3.5 h-3.5 mr-1" />
+                                          View Report
+                                        </Button>
                                       </div>
                                     ) : (
                                       <Badge
@@ -960,32 +786,54 @@ export function DailyTrackingDetailModal({
                                     </p>
                                   </TableCell>
                                   <TableCell className="text-right">
-                                    {task.proofSubmitted && (
-                                      <div className="flex items-center justify-end gap-1">
+                                    <div className="flex items-center justify-end gap-2 flex-wrap">
+                                      {task.isMeeting && task.fuelExpense > 0 && !task.fuelApproved && (
                                         <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-8 w-8 text-success hover:bg-success/10"
+                                          variant="outline"
+                                          size="sm"
+                                          className="h-8 text-xs bg-warning/10 text-warning hover:bg-warning/20 border-warning/20"
                                           onClick={(e) => {
                                             e.stopPropagation();
-                                            handleApproveProof(task.id);
+                                            console.log(`Approving fuel for task ${task.id}`);
                                           }}
                                         >
-                                          <CheckCircle2 className="w-4 h-4" />
+                                          <Fuel className="w-3.5 h-3.5 mr-1" />
+                                          Approve Fuel
                                         </Button>
-                                        <Button
-                                          variant="ghost"
-                                          size="icon"
-                                          className="h-8 w-8 text-destructive hover:bg-destructive/10"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleRejectProof(task.id);
-                                          }}
-                                        >
-                                          <XCircle className="w-4 h-4" />
-                                        </Button>
-                                      </div>
-                                    )}
+                                      )}
+                                      {task.isMeeting && task.fuelApproved && (
+                                        <Badge variant="outline" className="bg-success/10 text-success border-success/20">
+                                          Fuel Approved
+                                        </Badge>
+                                      )}
+
+                                      {task.proofSubmitted && (
+                                        <div className="flex items-center justify-end gap-1 border-l border-border pl-2 ml-2">
+                                          <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-8 w-8 text-success hover:bg-success/10"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleApproveProof(task.id);
+                                            }}
+                                          >
+                                            <CheckCircle2 className="w-4 h-4" />
+                                          </Button>
+                                          <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleRejectProof(task.id);
+                                            }}
+                                          >
+                                            <XCircle className="w-4 h-4" />
+                                          </Button>
+                                        </div>
+                                      )}
+                                    </div>
                                   </TableCell>
                                 </TableRow>
                               );
@@ -1002,7 +850,7 @@ export function DailyTrackingDetailModal({
                   <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
                     Travel & Performance
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                     <Card className="bg-gradient-to-br from-primary/5 to-primary/10 border-primary/20">
                       <CardContent className="p-4">
                         <div className="flex items-center justify-between mb-2">
@@ -1013,6 +861,19 @@ export function DailyTrackingDetailModal({
                         </div>
                         <p className="text-sm text-muted-foreground">
                           Total Distance (km)
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card className="bg-gradient-to-br from-warning/5 to-warning/10 border-warning/20">
+                      <CardContent className="p-4">
+                        <div className="flex items-center justify-between mb-2">
+                          <Fuel className="w-5 h-5 text-warning" />
+                          <span className="text-2xl font-bold text-warning">
+                            ₹{dailyExpenses.totalFuelExpense}
+                          </span>
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          Total Fuel Cost
                         </p>
                       </CardContent>
                     </Card>
@@ -1030,33 +891,30 @@ export function DailyTrackingDetailModal({
                       </CardContent>
                     </Card>
                     <Card
-                      className={`bg-gradient-to-br ${
-                        metrics.planVsActual >= 90
+                      className={`bg-gradient-to-br ${metrics.planVsActual >= 90
                           ? "from-success/5 to-success/10 border-success/20"
                           : metrics.planVsActual >= 70
-                          ? "from-warning/5 to-warning/10 border-warning/20"
-                          : "from-destructive/5 to-destructive/10 border-destructive/20"
-                      }`}
+                            ? "from-warning/5 to-warning/10 border-warning/20"
+                            : "from-destructive/5 to-destructive/10 border-destructive/20"
+                        }`}
                     >
                       <CardContent className="p-4">
                         <div className="flex items-center justify-between mb-2">
                           <Target
-                            className={`w-5 h-5 ${
-                              metrics.planVsActual >= 90
+                            className={`w-5 h-5 ${metrics.planVsActual >= 90
                                 ? "text-success"
                                 : metrics.planVsActual >= 70
-                                ? "text-warning"
-                                : "text-destructive"
-                            }`}
+                                  ? "text-warning"
+                                  : "text-destructive"
+                              }`}
                           />
                           <span
-                            className={`text-2xl font-bold ${
-                              metrics.planVsActual >= 90
+                            className={`text-2xl font-bold ${metrics.planVsActual >= 90
                                 ? "text-success"
                                 : metrics.planVsActual >= 70
-                                ? "text-warning"
-                                : "text-destructive"
-                            }`}
+                                  ? "text-warning"
+                                  : "text-destructive"
+                              }`}
                           >
                             {metrics.planVsActual}%
                           </span>
@@ -1066,13 +924,12 @@ export function DailyTrackingDetailModal({
                         </p>
                         <div className="mt-2 h-2 bg-muted rounded-full overflow-hidden">
                           <div
-                            className={`h-full rounded-full transition-all ${
-                              metrics.planVsActual >= 90
+                            className={`h-full rounded-full transition-all ${metrics.planVsActual >= 90
                                 ? "bg-success"
                                 : metrics.planVsActual >= 70
-                                ? "bg-warning"
-                                : "bg-destructive"
-                            }`}
+                                  ? "bg-warning"
+                                  : "bg-destructive"
+                              }`}
                             style={{
                               width: `${Math.min(metrics.planVsActual, 100)}%`,
                             }}
@@ -1142,7 +999,18 @@ export function DailyTrackingDetailModal({
                   </div>
                 </section>
 
-                
+
+
+                {/* Report View Modal */}
+                {viewingReportTask && (
+                  <ReportViewModal
+                    isOpen={!!viewingReportTask}
+                    onClose={() => setViewingReportTask(null)}
+                    reportData={viewingReportTask.reportData || {}}
+                    siteName={viewingReportTask.taskName.replace('Check-in: ', '')}
+                    attachmentUrl={viewingReportTask.proofUrl}
+                  />
+                )}
 
                 {/* Receipt Preview Modal */}
                 <AnimatePresence>
@@ -1348,31 +1216,11 @@ export function DailyTrackingDetailModal({
                         {selectedTask.proofSubmitted ? (
                           <div className="space-y-2">
                             {selectedTask.proofUrl && (
-                              <div className="w-full h-48 bg-muted rounded-lg flex items-center justify-center">
-                                <ImageIcon className="w-12 h-12 text-muted-foreground" />
+                              <div className="w-full max-h-64 overflow-hidden bg-muted rounded-lg flex items-center justify-center">
+                                <img src={selectedTask.proofUrl} alt="Proof" className="w-full h-auto object-cover" />
                               </div>
                             )}
-                            <div className="flex gap-2">
-                              <Button
-                                className="flex-1 bg-success hover:bg-success/90"
-                                onClick={() =>
-                                  handleApproveProof(selectedTask.id)
-                                }
-                              >
-                                <CheckCircle2 className="w-4 h-4 mr-2" />
-                                Approve
-                              </Button>
-                              <Button
-                                variant="destructive"
-                                className="flex-1"
-                                onClick={() =>
-                                  handleRejectProof(selectedTask.id)
-                                }
-                              >
-                                <XCircle className="w-4 h-4 mr-2" />
-                                Reject
-                              </Button>
-                            </div>
+
                           </div>
                         ) : (
                           <p className="text-sm text-muted-foreground italic">

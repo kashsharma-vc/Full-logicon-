@@ -2176,6 +2176,22 @@ export function MasterSetupTab() {
                   </Select>
                 </div>
                 <div className="space-y-2">
+                  <Label>Travel Mode</Label>
+                  <Select
+                    value={employeeForm.travelMode || "Bike"}
+                    onValueChange={(value) => setEmployeeForm({ ...employeeForm, travelMode: value as "Bike" | "Scooty" | "Car" })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Bike">Bike</SelectItem>
+                      <SelectItem value="Scooty">Scooty</SelectItem>
+                      <SelectItem value="Car">Car</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
                   <Label>Joining Date</Label>
                   <Input
                     type="date"

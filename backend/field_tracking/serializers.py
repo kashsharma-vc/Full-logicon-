@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.utils import timezone
-from .models import Site, DailyRoute, RouteStop, VisitLog, SiteVisitFormTemplate
+from .models import Site, DailyRoute, RouteStop, VisitLog, SiteVisitFormTemplate, AdHocMeeting
 
 class SiteSerializer(serializers.ModelSerializer):
     class Meta:
@@ -50,10 +50,34 @@ class DailyRouteSerializer(serializers.ModelSerializer):
         return route
 
 class VisitLogSerializer(serializers.ModelSerializer):
+    site = serializers.PrimaryKeyRelatedField(queryset=Site.objects.all(), required=False, allow_null=True)
+    site_name = serializers.CharField(write_only=True, required=False)
+    meeting_id = serializers.PrimaryKeyRelatedField(queryset=AdHocMeeting.objects.all(), source='meeting', write_only=True, required=False, allow_null=True)
+    recorded_lat = serializers.FloatField()
+    recorded_lng = serializers.FloatField()
+
     class Meta:
         model = VisitLog
-        fields = ['id', 'site', 'check_in_time', 'recorded_lat', 'recorded_lng', 'distance_from_site', 'travel_mode', 'photo', 'attachment', 'is_verified', 'remarks', 'report_data']
+        fields = ['id', 'site', 'site_name', 'meeting_id', 'check_in_time', 'recorded_lat', 'recorded_lng', 'distance_from_site', 'photo', 'is_verified', 'remarks', 'report_data']
         read_only_fields = ['check_in_time', 'distance_from_site', 'is_verified']
+
+    def create(self, validated_data):
+        validated_data.pop('site_name', None)
+        return super().create(validated_data)
+
+    def to_internal_value(self, data):
+        # Gracefully handle if the mobile app sends site: 0 or site: ""
+        if hasattr(data, '_mutable'):
+            # It's a QueryDict (multipart/form-data), make it mutable
+            data = data.copy()
+        if 'site' in data and data['site'] in [0, "0", "", None, "null"]:
+            data['site'] = None
+            
+        # Map 'attachment' key from mobile app to 'photo' model field
+        if 'attachment' in data:
+            data['photo'] = data.pop('attachment')[0] if isinstance(data.getlist('attachment'), list) and data.getlist('attachment') else data.pop('attachment')
+            
+        return super().to_internal_value(data)
 
 class SiteVisitFormTemplateSerializer(serializers.ModelSerializer):
     class Meta:

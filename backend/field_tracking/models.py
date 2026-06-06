@@ -57,9 +57,8 @@ class VisitLog(models.Model):
     recorded_lat = models.DecimalField(max_digits=9, decimal_places=6)
     recorded_lng = models.DecimalField(max_digits=9, decimal_places=6)
     distance_from_site = models.FloatField(help_text="Calculated distance in meters", null=True, blank=True)
-    travel_mode = models.CharField(max_length=50, blank=True, null=True, help_text="e.g., Two-Wheeler, Four-Wheeler, Public Transit")
+    meeting = models.ForeignKey('AdHocMeeting', on_delete=models.SET_NULL, null=True, blank=True, related_name='visit_logs')
     photo = models.ImageField(upload_to='visit_photos/', null=True, blank=True)
-    attachment = models.FileField(upload_to='visit_logs/docs/', null=True, blank=True)
     is_verified = models.BooleanField(default=False)
     remarks = models.TextField(blank=True, null=True)
     report_data = models.JSONField(blank=True, null=True, help_text="Stores the dynamically filled form data as JSON")
@@ -131,6 +130,10 @@ class AdHocMeeting(models.Model):
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    
+    distance_km = models.FloatField(default=0.0)
+    fuel_cost = models.FloatField(default=0.0)
+    fuel_approved = models.BooleanField(default=False)
     
     # Meeting Execution Tracking
     start_time = models.DateTimeField(null=True, blank=True)

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { GoogleMap, useJsApiLoader, Marker, DirectionsRenderer, InfoWindow } from "@react-google-maps/api";
+import { GoogleMap, useJsApiLoader, Marker, Polyline, InfoWindow } from "@react-google-maps/api";
 
 const containerStyle = {
   width: "100%",
@@ -29,15 +29,7 @@ interface RouteReplayMapProps {
   replayProgress: number;
 }
 
-// Helper to map app's travel_mode to Google Maps TravelMode
-const getGoogleTravelMode = (mode?: string): google.maps.TravelMode => {
-  if (!mode) return window.google.maps.TravelMode.DRIVING;
-  const m = mode.toUpperCase();
-  if (m.includes("WALK") || m.includes("FOOT")) return window.google.maps.TravelMode.WALKING;
-  if (m.includes("BIKE") || m.includes("BICYCLE") || m.includes("TWO")) return window.google.maps.TravelMode.BICYCLING;
-  if (m.includes("TRANSIT") || m.includes("BUS")) return window.google.maps.TravelMode.TRANSIT;
-  return window.google.maps.TravelMode.DRIVING;
-};
+// Helper removed as travelMode is no longer used from API
 
 export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying, replayProgress }: RouteReplayMapProps) {
   const { isLoaded } = useJsApiLoader({
@@ -47,11 +39,10 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
 
   const [map, setMap] = useState<google.maps.Map | null>(null);
   const [activeMarker, setActiveMarker] = useState<string | null>(null);
-  const [directionsResponse, setDirectionsResponse] = useState<google.maps.DirectionsResult | null>(null);
   const [etaText, setEtaText] = useState<string | null>(null);
 
   const defaultCenter = { lat: 20.5937, lng: 78.9629 }; // Center of India
-  
+
   // Extract all valid coordinates from stops
   const validStops = routeStops.filter((s) => s.coordinates && typeof s.coordinates.lat === 'number');
   const pathCoordinates = validStops.map((s) => s.coordinates as Location);
@@ -72,73 +63,49 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
     setMap(null);
   }, []);
 
-  // Fetch directions when valid stops change
+  // Calculate rough ETA based on straight line distance (assuming ~30km/h average in city)
   useEffect(() => {
     if (!isLoaded || validStops.length < 2) {
-      setDirectionsResponse(null);
       setEtaText(null);
       return;
     }
 
-    const directionsService = new window.google.maps.DirectionsService();
-    
-    // We calculate route from current location (or first stop) to the last stop
-    const origin = currentLocation || validStops[0].coordinates!;
-    const destination = validStops[validStops.length - 1].coordinates!;
-    
-    // Waypoints for intermediate stops
-    const waypoints = [];
-    let startIndex = currentLocation ? 0 : 1;
-    for (let i = startIndex; i < validStops.length - 1; i++) {
-      waypoints.push({
-        location: validStops[i].coordinates!,
-        stopover: true,
-      });
+    // Very rough straight-line distance in km
+    const getDistanceFromLatLonInKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+      const R = 6371; // Radius of the earth in km
+      const dLat = (lat2 - lat1) * (Math.PI / 180);
+      const dLon = (lon2 - lon1) * (Math.PI / 180);
+      const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    };
+
+    let totalDist = 0;
+    const points = currentLocation ? [currentLocation, ...pathCoordinates] : pathCoordinates;
+    for (let i = 0; i < points.length - 1; i++) {
+      totalDist += getDistanceFromLatLonInKm(points[i].lat, points[i].lng, points[i + 1].lat, points[i + 1].lng);
     }
 
-    // Determine travel mode (we take the travelMode of the latest valid stop, or default to DRIVING)
-    const travelModeStr = validStops[validStops.length - 1].travelMode;
-    const travelMode = getGoogleTravelMode(travelModeStr);
-
-    directionsService.route(
-      {
-        origin,
-        destination,
-        waypoints,
-        travelMode,
-      },
-      (result, status) => {
-        if (status === window.google.maps.DirectionsStatus.OK && result) {
-          setDirectionsResponse(result);
-          // Calculate total ETA
-          let totalDuration = 0;
-          result.routes[0].legs.forEach((leg) => {
-            totalDuration += leg.duration?.value || 0;
-          });
-          const mins = Math.floor(totalDuration / 60);
-          setEtaText(`~${mins} mins (${travelMode.toString()})`);
-        } else {
-          console.error(`Error fetching directions: ${status}`);
-          setDirectionsResponse(null);
-          setEtaText(null);
-        }
-      }
-    );
-  }, [isLoaded, currentLocation, validStops]);
+    const speedKmh = 30; // avg city speed
+    const mins = Math.round((totalDist / speedKmh) * 60);
+    setEtaText(`~${mins} mins (straight-line)`);
+  }, [isLoaded, currentLocation, pathCoordinates]);
 
   // Calculate moving marker position based on replayProgress (0 to 100) using the simple polyline array
   const getMovingPosition = (): Location | null => {
     if (pathCoordinates.length < 2) return currentLocation || (pathCoordinates.length === 1 ? pathCoordinates[0] : null);
-    
+
     const totalSegments = pathCoordinates.length - 1;
     const progressPerSegment = 100 / totalSegments;
     const currentSegmentIndex = Math.min(Math.floor(replayProgress / progressPerSegment), totalSegments - 1);
-    
+
     const startCoord = pathCoordinates[currentSegmentIndex];
     const endCoord = pathCoordinates[currentSegmentIndex + 1];
-    
+
     const segmentProgress = (replayProgress % progressPerSegment) / progressPerSegment;
-    
+
     return {
       lat: startCoord.lat + (endCoord.lat - startCoord.lat) * segmentProgress,
       lng: startCoord.lng + (endCoord.lng - startCoord.lng) * segmentProgress,
@@ -168,17 +135,14 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
           zoomControl: true,
         }}
       >
-        {/* Real Directions Route */}
-        {directionsResponse && (
-          <DirectionsRenderer
-            directions={directionsResponse}
+        {/* Straight-line Polyline Route instead of Directions to save API costs */}
+        {pathCoordinates.length > 1 && (
+          <Polyline
+            path={currentLocation ? [currentLocation, ...pathCoordinates] : pathCoordinates}
             options={{
-              suppressMarkers: true, // We draw our own markers
-              polylineOptions: {
-                strokeColor: "hsl(var(--primary))",
-                strokeOpacity: 0.8,
-                strokeWeight: 5,
-              },
+              strokeColor: "hsl(var(--primary))",
+              strokeOpacity: 0.8,
+              strokeWeight: 5,
             }}
           />
         )}
@@ -212,12 +176,9 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
           <Marker
             position={isPlaying ? movingPosition : currentLocation!}
             icon={{
-              path: window.google.maps.SymbolPath.CIRCLE,
-              scale: 8,
-              fillColor: "hsl(var(--success))",
-              fillOpacity: 1,
-              strokeColor: "white",
-              strokeWeight: 2,
+              url: "/employee-marker.png",
+              scaledSize: new window.google.maps.Size(48, 48),
+              anchor: new window.google.maps.Point(24, 48), // Bottom center anchor
             }}
             zIndex={999}
           />

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import { 
   MapPin, Clock, Navigation, User, Activity, AlertTriangle, Map, BarChart3, Settings,
@@ -43,20 +43,98 @@ const allSubTabs = [
 ];
 
 export function DailyTrackingTab() {
-  const { trackingEntries, attendanceEntries, geoFenceAlerts } = useMasterData();
   const userRole = sessionStorage.getItem("userRole") || "employee";
   const userName = sessionStorage.getItem("userName") || "";
   const isAdmin = userRole.toLowerCase() === "admin";
 
   const subTabs = allSubTabs.filter(tab => !tab.adminOnly || isAdmin);
 
-  const trackingData = isAdmin ? trackingEntries : trackingEntries.filter((t: any) => t.employeeName === userName);
-  const attendanceData = isAdmin ? attendanceEntries : attendanceEntries.filter((a: any) => a.employeeName === userName);
-
-  const [selectedEmployee, setSelectedEmployee] = useState<TrackingEntry | null>(null);
+  const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState("live-tracking");
   const [analyticsTab, setAnalyticsTab] = useState("settings");
+
+  const [liveData, setLiveData] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    const fetchLive = async () => {
+      try {
+        const { apiClient } = await import('@/services/api');
+        const response = await apiClient.get('/field-tracking/admin/live/');
+        setLiveData(response || []);
+      } catch (e) {
+        console.error("Error fetching live tracking", e);
+      }
+    };
+    
+    setIsLoading(true);
+    fetchLive().finally(() => setIsLoading(false));
+    
+    const interval = setInterval(fetchLive, 300000); // 5 minutes
+    return () => clearInterval(interval);
+  }, []);
+
+  const derivedAttendanceData = useMemo(() => {
+    return liveData.map(emp => {
+      const timeline = emp.timeline || [];
+      const checkInEvent = timeline.find((t: any) => t.event_type === "Check-In");
+      const checkOutEvent = timeline.find((t: any) => t.event_type === "Check-Out");
+      
+      let totalHours = 0;
+      if (checkInEvent) {
+        const checkInTime = new Date(checkInEvent.timestamp).getTime();
+        const endTime = checkOutEvent ? new Date(checkOutEvent.timestamp).getTime() : new Date().getTime();
+        totalHours = Math.round((endTime - checkInTime) / (1000 * 60 * 60) * 10) / 10;
+      }
+      
+      return {
+        id: emp.employee_id.toString(),
+        employeeName: emp.employee_name,
+        employeeCode: `EMP-${emp.employee_id}`,
+        employeeId: emp.employee_id,
+        designation: emp.role || "Employee",
+        date: new Date().toISOString().split("T")[0],
+        scheduledShift: "09:00 AM - 06:00 PM",
+        actualCheckIn: checkInEvent ? format(new Date(checkInEvent.timestamp), "hh:mm a") : null,
+        actualCheckOut: checkOutEvent ? format(new Date(checkOutEvent.timestamp), "hh:mm a") : null,
+        lateArrival: 0,
+        earlyExit: 0,
+        totalHoursWorked: totalHours,
+        status: checkInEvent ? "present" : "absent"
+      };
+    });
+  }, [liveData]);
+
+  const derivedGeoFenceAlerts = useMemo(() => {
+    const alerts: any[] = [];
+    liveData.forEach(emp => {
+      const timeline = emp.timeline || [];
+      timeline.forEach((t: any) => {
+        if (t.event_type === "Alert" || (t.notes && t.notes.toLowerCase().includes("geofence"))) {
+          alerts.push({
+            id: t.id ? t.id.toString() : Math.random().toString(),
+            employeeName: emp.employee_name,
+            employeeCode: `EMP-${emp.employee_id}`,
+            designation: emp.role || "Employee",
+            currentLocation: t.location_name || "Unknown",
+            assignedZone: "Territory",
+            alertType: "boundary-violation",
+            alertTime: format(new Date(t.timestamp), "hh:mm a"),
+            idleDuration: 0,
+            planVsActual: emp.total_events ? Math.round((emp.completed_events/emp.total_events)*100) : 0,
+            status: emp.status?.toLowerCase() || "offline",
+            priority: "high",
+            resolved: false
+          });
+        }
+      });
+    });
+    return alerts;
+  }, [liveData]);
+
+  const attendanceData = isAdmin ? derivedAttendanceData : derivedAttendanceData.filter((a: any) => a.employeeName === userName);
+  const geoFenceAlerts = derivedGeoFenceAlerts;
   
   // Settings state
   const [settings, setSettings] = useState<TrackingSettings>({
@@ -67,94 +145,89 @@ export function DailyTrackingTab() {
     auditTrailEnabled: true,
   });
 
-  const handleViewDetails = (entry: TrackingEntry) => {
+  // Keep selectedEmployee in sync with liveData updates
+  useEffect(() => {
+    if (selectedEmployee && liveData.length > 0) {
+      const updated = liveData.find(e => e.employee_id === selectedEmployee.employee_id);
+      if (updated) setSelectedEmployee(updated);
+    }
+  }, [liveData]);
+
+  const handleViewDetails = (entry: any) => {
     setSelectedEmployee(entry);
     setIsDetailModalOpen(true);
   };
 
   // ============= LIVE TRACKING COLUMNS =============
-  const liveTrackingColumns: Column<TrackingEntry>[] = [
+  const liveTrackingColumns: Column<any>[] = [
     {
-      key: "employeeName",
+      key: "employee_name",
       header: "Employee",
       render: (_, row) => (
         <div className="flex items-center gap-3">
           <div className="relative">
             <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-primary-foreground font-semibold">
-              {row.employeeName.split(" ").map((n) => n[0]).join("")}
+              {row.employee_name.split(" ").map((n: string) => n[0]).join("").substring(0,2)}
             </div>
             <span
               className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-card ${
-                row.status === "online"
-                  ? "bg-success animate-pulse"
-                  : row.status === "idle"
-                  ? "bg-warning animate-pulse"
-                  : "bg-muted-foreground"
+                row.status !== "Offline" ? "bg-success animate-pulse" : "bg-muted-foreground"
               }`}
             />
           </div>
           <div>
-            <Link to={`/employee/${row.employeeId}`} className="font-medium hover:underline text-primary">{row.employeeName}</Link>
-            <p className="text-xs text-muted-foreground">{row.employeeCode} • {row.role}</p>
+            <Link to={`/employee/${row.employee_id}`} className="font-medium hover:underline text-primary">{row.employee_name}</Link>
+            <p className="text-xs text-muted-foreground">{row.employee_code} • {row.role}</p>
           </div>
         </div>
       ),
     },
     {
-      key: "currentLocation",
+      key: "current_location",
       header: "Current Location",
       render: (value, row) => (
         <div className="flex items-center gap-2">
-          <MapPin className={`w-4 h-4 ${row.status === "online" ? "text-success" : "text-muted-foreground"}`} />
-          <span className="text-sm max-w-[200px] truncate">{String(value)}</span>
+          <MapPin className={`w-4 h-4 ${row.status !== "Offline" ? "text-success" : "text-muted-foreground"}`} />
+          <span className="text-sm max-w-[200px] truncate">{value ? value.site_name : "Unknown"}</span>
         </div>
       ),
     },
     {
-      key: "checkInTime",
-      header: "Check In",
-      render: (value) => (
+      key: "last_update",
+      header: "Last Update",
+      render: (_, row) => (
         <div className="flex items-center gap-2">
           <Clock className="w-4 h-4 text-primary" />
-          <span>{String(value)}</span>
+          <span>{row.current_location ? new Date(row.current_location.time).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '—'}</span>
         </div>
       ),
     },
     {
-      key: "checkOutTime",
-      header: "Check Out",
-      render: (value) => (
-        <span className={value ? "" : "text-muted-foreground italic"}>
-          {value ? String(value) : "Active"}
-        </span>
-      ),
-    },
-    {
-      key: "travelDistance",
+      key: "total_distance",
       header: "Travel (km)",
       render: (value) => (
         <div className="flex items-center gap-2">
           <Navigation className="w-4 h-4 text-primary" />
-          <span className="font-medium">{String(value)} km</span>
+          <span className="font-medium">{Number(value).toFixed(1)} km</span>
         </div>
       ),
     },
     {
-      key: "idleTime",
-      header: "Idle Time",
+      key: "travel_mode",
+      header: "Travel Mode",
       render: (value) => (
-        <span className={Number(value) > 30 ? "text-warning font-medium" : "text-muted-foreground"}>
-          {String(value)} min
+        <span className="text-sm font-medium">
+          {String(value || "Bike")}
         </span>
       ),
     },
     {
       key: "planVsActual",
       header: "Plan vs Actual",
-      render: (value) => {
-        const percentage = Number(value);
+      render: (_, row) => {
+        const percentage = row.total_events > 0 ? Math.round((row.completed_events / row.total_events) * 100) : 0;
         const color =
-          percentage >= 100 ? "text-success" : percentage >= 80 ? "text-warning" : "text-destructive";
+          percentage >= 100 ? "text-success" : percentage >= 50 ? "text-warning" : "text-destructive";
         return (
           <div className="flex items-center gap-2">
             <div className="w-16 h-2 bg-muted rounded-full overflow-hidden">
@@ -162,7 +235,7 @@ export function DailyTrackingTab() {
                 className={`h-full rounded-full transition-all ${
                   percentage >= 100
                     ? "bg-success"
-                    : percentage >= 80
+                    : percentage >= 50
                     ? "bg-warning"
                     : "bg-destructive"
                 }`}
@@ -177,7 +250,7 @@ export function DailyTrackingTab() {
     {
       key: "status",
       header: "Status",
-      render: (value) => <StatusBadge status={value as "online" | "offline"} pulse={value === "online"} />,
+      render: (value) => <StatusBadge status={String(value).toLowerCase().replace(' ', '_')} pulse={value === "Traveling"} />,
     },
   ];
 
@@ -412,34 +485,41 @@ export function DailyTrackingTab() {
   // ============= STATISTICS =============
   
   // Live Tracking Stats
-  const onlineCount = trackingData.filter((t) => t.status === "online").length;
-  const avgPlanVsActual = Math.round(
-    trackingData.reduce((sum, t) => sum + t.planVsActual, 0) / trackingData.length
-  );
-  const totalDistance = trackingData.reduce((sum, t) => sum + t.travelDistance, 0).toFixed(1);
+  const onlineCount = liveData.filter((e) => e.status !== "Offline").length;
+  const avgPlanVsActual = liveData.length 
+    ? Math.round(liveData.reduce((acc, e) => acc + (e.total_events > 0 ? (e.completed_events/e.total_events)*100 : 0), 0) / liveData.length)
+    : 0;
+  const totalDistance = liveData.reduce((sum, e) => sum + (e.total_distance || 0), 0).toFixed(1);
 
   // Attendance Stats
-  const presentToday = attendanceData.filter((a) => a.status === "present").length;
-  const absentToday = attendanceData.filter((a) => a.status === "absent").length;
-  const lateArrivals = attendanceData.filter((a) => a.lateArrival > 0).length;
-  const earlyExits = attendanceData.filter((a) => a.earlyExit > 0).length;
-  const avgHoursWorked = (attendanceData.reduce((sum, a) => sum + a.totalHoursWorked, 0) / attendanceData.filter(a => a.totalHoursWorked > 0).length).toFixed(1);
+  const presentToday = attendanceData.filter((a: any) => a.status === "present").length;
+  const absentToday = attendanceData.filter((a: any) => a.status === "absent").length;
+  const lateArrivals = attendanceData.filter((a: any) => a.lateArrival > 0).length;
+  const earlyExits = attendanceData.filter((a: any) => a.earlyExit > 0).length;
+  const workersWithHours = attendanceData.filter((a: any) => a.totalHoursWorked > 0);
+  const avgHoursWorked = workersWithHours.length 
+    ? (attendanceData.reduce((sum: number, a: any) => sum + a.totalHoursWorked, 0) / workersWithHours.length).toFixed(1)
+    : "0.0";
 
   // Geo-Fence Stats
   const totalAlerts = geoFenceAlerts.length;
-  const activeViolations = geoFenceAlerts.filter((a) => !a.resolved).length;
-  const resolvedAlerts = geoFenceAlerts.filter((a) => a.resolved).length;
-  const highPriorityAlerts = geoFenceAlerts.filter((a) => a.priority === "high").length;
-  const avgIdleTime = Math.round(
-    geoFenceAlerts.filter(a => a.idleDuration > 0).reduce((sum, a) => sum + a.idleDuration, 0) / 
-    Math.max(geoFenceAlerts.filter(a => a.idleDuration > 0).length, 1)
-  );
+  const activeViolations = geoFenceAlerts.filter((a: any) => !a.resolved).length;
+  const resolvedAlerts = geoFenceAlerts.filter((a: any) => a.resolved).length;
+  const highPriorityAlerts = geoFenceAlerts.filter((a: any) => a.priority === "high").length;
+  const alertsWithIdle = geoFenceAlerts.filter((a: any) => a.idleDuration > 0);
+  const avgIdleTime = alertsWithIdle.length 
+    ? Math.round(alertsWithIdle.reduce((sum: number, a: any) => sum + a.idleDuration, 0) / alertsWithIdle.length)
+    : 0;
 
   // Analytics Stats
-  const avgDistancePerEmployee = (trackingData.reduce((sum, t) => sum + t.travelDistance, 0) / trackingData.length).toFixed(1);
-  const overallAvgIdleTime = Math.round(trackingData.reduce((sum, t) => sum + t.idleTime, 0) / trackingData.length);
-  const geoFenceBreachTrend = geoFenceAlerts.filter(a => !a.resolved).length;
-  const attendanceComplianceRate = Math.round((presentToday / attendanceData.length) * 100);
+  const avgDistancePerEmployee = liveData.length 
+    ? (liveData.reduce((sum, e) => sum + (e.total_distance || 0), 0) / liveData.length).toFixed(1)
+    : "0.0";
+  const overallAvgIdleTime = 0; // Simplified
+  const geoFenceBreachTrend = activeViolations;
+  const attendanceComplianceRate = attendanceData.length 
+    ? Math.round((presentToday / attendanceData.length) * 100)
+    : 0;
 
   // Get section info based on active sub tab
   const getSectionInfo = () => {
@@ -459,16 +539,25 @@ export function DailyTrackingTab() {
 
   const sectionInfo = getSectionInfo();
 
-  // ============= RENDER DASHBOARD CARDS =============
-  const renderDashboardCards = () => {
+  // ============= TOP METRICS LOGIC =============
+  const renderTopMetrics = () => {
     if (activeSubTab === "live-tracking") {
+      const activeCount = liveData.filter((e) => e.status !== "Offline").length;
+      const avgPerf = liveData.length ? liveData.reduce((acc, e) => acc + (e.total_events > 0 ? (e.completed_events/e.total_events)*100 : 0), 0) / liveData.length : 0;
+      const totalDist = liveData.reduce((acc, e) => acc + (e.total_distance || 0), 0);
+      const totalFuel = liveData.reduce((acc, e) => {
+        const eventsFuel = e.timeline?.reduce((tAcc: number, t: any) => tAcc + (t.fuel_cost || 0), 0) || 0;
+        return acc + eventsFuel;
+      }, 0);
+      
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           {[
-            { label: "Active Now", value: `${onlineCount}/${trackingData.length}`, icon: User, color: "text-success" },
-            { label: "Avg Performance", value: `${avgPlanVsActual}%`, icon: Activity, color: "text-primary" },
-            { label: "Total Distance", value: `${totalDistance} km`, icon: Navigation, color: "text-accent" },
-            { label: "Alerts Today", value: String(totalAlerts), icon: AlertTriangle, color: "text-warning" },
+            { label: "Active Now", value: `${activeCount}/${liveData.length}`, icon: Activity, color: "text-success" },
+            { label: "Avg Performance", value: `${Math.round(avgPerf)}%`, icon: TrendingUp, color: "text-primary" },
+            { label: "Total Distance", value: `${totalDist.toFixed(1)} km`, icon: Navigation, color: "text-accent" },
+            { label: "Total Fuel Cost", value: `₹${totalFuel.toFixed(0)}`, icon: MapPin, color: "text-warning" },
+            { label: "Alerts Today", value: "0", icon: AlertTriangle, color: "text-destructive" },
           ].map((stat, index) => (
             <motion.div
               key={stat.label}
@@ -738,6 +827,7 @@ export function DailyTrackingTab() {
                             <p className="text-lg font-bold text-primary mt-2">{report.value}</p>
                           </div>
                         </div>
+
                         <Button variant="ghost" size="icon">
                           <FileText className="w-4 h-4" />
                         </Button>
@@ -758,10 +848,11 @@ export function DailyTrackingTab() {
     if (activeSubTab === "live-tracking") {
       return (
         <DataTable
-          data={trackingData}
+          data={liveData}
           columns={liveTrackingColumns}
           onView={(entry) => handleViewDetails(entry)}
           searchPlaceholder="Search employees..."
+          isLoading={isLoading}
         />
       );
     }
@@ -826,7 +917,7 @@ export function DailyTrackingTab() {
       </div>
 
       {/* Dashboard Cards */}
-      {renderDashboardCards()}
+      {renderTopMetrics()}
 
       {/* Content */}
       <motion.div
@@ -845,7 +936,7 @@ export function DailyTrackingTab() {
           setIsDetailModalOpen(false);
           setSelectedEmployee(null);
         }}
-        employeeId={selectedEmployee?.id || ""}
+        employeeData={selectedEmployee}
         date={format(new Date(), "MMMM d, yyyy")}
       />
     </div>

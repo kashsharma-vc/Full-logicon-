@@ -1,5 +1,6 @@
-const host = window.location.hostname;
-const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : `http://${host}:8000/api`;
+// const host = window.location.hostname;
+// const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : `http://${host}:8000/api`;
+const BASE_URL = `https://fieldops.vibecopilot.ai/api/`;
 
 const getHeaders = () => {
   return {
@@ -24,7 +25,7 @@ export const apiClient = {
       return null;
     }
   },
-  
+
   post: async <T = any>(endpoint: string, data: any): Promise<T | null> => {
     try {
       const response = await fetch(`${BASE_URL}${endpoint}`, {
@@ -57,7 +58,7 @@ export const apiClient = {
       return null;
     }
   },
-  
+
   patch: async <T = any>(endpoint: string, data: any): Promise<T | null> => {
     try {
       const response = await fetch(`${BASE_URL}${endpoint}`, {

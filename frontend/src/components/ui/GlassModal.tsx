@@ -42,7 +42,7 @@ export function GlassModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50"
+            className="fixed inset-0 bg-background/80 backdrop-blur-sm z-[100]"
           />
 
           {/* Modal */}
@@ -51,7 +51,7 @@ export function GlassModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.95 }}
             transition={{ duration: 0.3, ease: "easeOut" }}
-            className={`fixed inset-0 z-50 flex items-center justify-center p-4`}
+            className={`fixed inset-0 z-[100] flex items-center justify-center p-4`}
           >
             <div className={`glass-modal overflow-hidden w-full ${sizeClasses[size]}`}>
               {/* Header */}

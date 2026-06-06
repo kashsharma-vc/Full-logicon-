@@ -1,7 +1,14 @@
 import axios from 'axios';
 
 // Uses Vite environment variables if available, otherwise defaults to your local Django server
-const BASE_URL = import.meta.env.VITE_API_URL || `${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}`;
+let envApi = import.meta.env.VITE_API_URL;
+if (envApi && envApi.endsWith('/')) {
+  envApi = envApi.slice(0, -1);
+}
+if (envApi && envApi.endsWith('/api')) {
+  envApi = envApi.slice(0, -4);
+}
+const BASE_URL = envApi ? `${envApi}/api` : `http://${window.location.hostname}:8000/api`;
 
 const api = axios.create({
   baseURL: BASE_URL,

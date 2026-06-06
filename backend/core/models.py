@@ -82,6 +82,8 @@ class Employee(models.Model):
     employmentType = models.CharField(max_length=50, choices=EMPLOYMENT_TYPES)
     WORK_MODES = (('Field', 'Field'), ('Office', 'Office'), ('Hybrid', 'Hybrid'))
     workMode = models.CharField(max_length=50, choices=WORK_MODES)
+    TRAVEL_MODES = (('Bike', 'Bike'), ('Scooty', 'Scooty'), ('Car', 'Car'))
+    travelMode = models.CharField(max_length=50, choices=TRAVEL_MODES, default='Bike')
     joiningDate = models.DateField()
     trackingEnabled = models.BooleanField(default=False)
     attendanceRequired = models.BooleanField(default=True)

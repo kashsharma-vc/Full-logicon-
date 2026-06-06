@@ -2,8 +2,14 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Users, FolderKanban, MapPin, AlertTriangle, TrendingUp, TrendingDown, Loader2 } from "lucide-react";
 
-const API = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
-
+let envApi = import.meta.env.VITE_API_URL;
+if (envApi && envApi.endsWith('/')) {
+  envApi = envApi.slice(0, -1);
+}
+if (envApi && envApi.endsWith('/api')) {
+  envApi = envApi.slice(0, -4);
+}
+const API = envApi || `http://${window.location.hostname}:8000`;
 interface KPICardProps {
   title: string;
   value: string | number;
@@ -82,17 +88,28 @@ export function KPICards() {
 
     Promise.all([
       fetch(`${API}/api/employees/`, { headers }).then(r => r.ok ? r.json() : []).catch(() => []),
-      fetch(`${API}/api/ops/tracking-entries/?date=${today}`, { headers }).then(r => r.ok ? r.json() : []).catch(() => []),
-      fetch(`${API}/api/ops/alerts/`, { headers }).then(r => r.ok ? r.json() : []).catch(() => []),
+      fetch(`${API}/api/field-tracking/admin/live/`, { headers }).then(r => r.ok ? r.json() : []).catch(() => []),
       fetch(`${API}/api/projects/`, { headers }).then(r => r.ok ? r.json() : []).catch(() => []),
-    ]).then(([employees, tracking, alerts, projects]) => {
+    ]).then(([employees, liveData, projects]) => {
       setEmployeeCount(Array.isArray(employees) ? employees.length : 0);
-      const trackingArr = Array.isArray(tracking) ? tracking : [];
-      setOnlineCount(trackingArr.filter((t: any) => t.status === "online").length);
-      setTrackingToday(trackingArr.length);
-      const alertArr = Array.isArray(alerts) ? alerts : [];
-      setAlertCount(alertArr.filter((a: any) => !a.resolved).length);
-      setHighPriorityAlerts(alertArr.filter((a: any) => !a.resolved && a.severity === "high").length);
+      
+      const liveArr = Array.isArray(liveData) ? liveData : [];
+      setOnlineCount(liveArr.filter((t: any) => t.status !== "Offline").length);
+      
+      // Calculate today's site visits from completed events
+      const totalVisits = liveArr.reduce((sum: number, emp: any) => sum + (emp.completed_events || 0), 0);
+      setTrackingToday(totalVisits);
+      
+      // Calculate pending alerts by looking for Alert events in timelines
+      let alertTotal = 0;
+      liveArr.forEach(emp => {
+        if (emp.timeline) {
+          alertTotal += emp.timeline.filter((t: any) => t.event_type === "Alert" || (t.notes && t.notes.toLowerCase().includes("geofence"))).length;
+        }
+      });
+      setAlertCount(alertTotal);
+      setHighPriorityAlerts(alertTotal); // All derived alerts are high priority for now
+      
       const projArr = Array.isArray(projects) ? projects : [];
       setActiveProjects(projArr.filter((p: any) => p.status?.toLowerCase() === "active" || p.status?.toLowerCase() === "in-progress").length);
       setLoading(false);

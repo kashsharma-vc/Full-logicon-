@@ -9,9 +9,10 @@ interface ReportViewModalProps {
   onClose: () => void;
   reportData: Record<string, any> | null;
   siteName: string;
+  attachmentUrl?: string | null;
 }
 
-export function ReportViewModal({ isOpen, onClose, reportData, siteName }: ReportViewModalProps) {
+export function ReportViewModal({ isOpen, onClose, reportData, siteName, attachmentUrl }: ReportViewModalProps) {
   const [template, setTemplate] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -43,21 +44,15 @@ export function ReportViewModal({ isOpen, onClose, reportData, siteName }: Repor
   if (!isOpen) return null;
 
   return (
-    <GlassModal isOpen={isOpen} onClose={onClose} size="lg">
-      <div className="flex items-center justify-between p-6 border-b border-white/10">
-        <div>
-          <h2 className="text-xl font-bold font-display flex items-center gap-2">
-            <FileText className="w-5 h-5 text-primary" />
-            Site Visit Report
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">Visit details for {siteName}</p>
-        </div>
-        <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full hover:bg-white/10">
-          <X className="w-5 h-5" />
-        </Button>
-      </div>
-
-      <div className="p-6 max-h-[70vh] overflow-y-auto">
+    <GlassModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Site Visit Report"
+      subtitle={`Visit details for ${siteName}`}
+      size="lg"
+      footerContent={<Button onClick={onClose}>Close</Button>}
+    >
+      <div className="p-2">
         {loading ? (
           <p className="text-center py-8">Loading report structure...</p>
         ) : errorMsg ? (
@@ -96,22 +91,23 @@ export function ReportViewModal({ isOpen, onClose, reportData, siteName }: Repor
                 </div>
               );
             })}
-            
-            {reportData._attachmentUrl && (
+            {(reportData?._attachmentUrl || attachmentUrl) && (
               <div className="p-4 bg-primary/5 rounded-xl border border-primary/20">
-                <p className="text-sm font-semibold text-slate-700 mb-2">Attached Document</p>
-                <Button variant="default" className="gap-2" onClick={() => window.open(reportData._attachmentUrl, '_blank')}>
+                <p className="text-sm font-semibold text-slate-700 mb-2">Attached Document / Photo</p>
+                {/* Always show a preview since VisitLog uses models.ImageField which guarantees an image */}
+                {(reportData?._attachmentUrl || attachmentUrl) ? (
+                  <div className="mt-2 mb-4 rounded-lg overflow-hidden border border-border max-w-sm">
+                    <img src={reportData?._attachmentUrl || attachmentUrl} alt="Attachment Preview" className="w-full h-auto object-cover" />
+                  </div>
+                ) : null}
+                <Button variant="default" className="gap-2" onClick={() => window.open(reportData?._attachmentUrl || attachmentUrl, '_blank')}>
                   <Download className="w-4 h-4" />
-                  Download Document
+                  Download / View Full
                 </Button>
               </div>
             )}
           </div>
         )}
-      </div>
-      
-      <div className="p-6 border-t border-white/10 bg-muted/10 flex justify-end">
-        <Button onClick={onClose}>Close</Button>
       </div>
     </GlassModal>
   );

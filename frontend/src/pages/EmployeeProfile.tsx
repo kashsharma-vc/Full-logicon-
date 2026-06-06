@@ -51,7 +51,7 @@ export default function EmployeeProfile() {
 
         <main className="pt-24 px-4 pb-24">
           <div className="max-w-[1000px] mx-auto space-y-6">
-            
+
             <div className="flex items-center gap-4">
               <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
                 <ArrowLeft className="w-5 h-5" />
@@ -94,7 +94,7 @@ export default function EmployeeProfile() {
                       <div className="text-3xl font-bold">{profile.attendance_days} <span className="text-sm font-normal text-muted-foreground">Days present</span></div>
                     </CardContent>
                   </Card>
-                  
+
                   <Card className="glass-card bg-gradient-to-br from-background to-emerald-500/5">
                     <CardContent className="pt-6">
                       <div className="flex items-center justify-between mb-4">
@@ -104,7 +104,7 @@ export default function EmployeeProfile() {
                       <div className="text-3xl font-bold">{profile.total_travels} <span className="text-sm font-normal text-muted-foreground">Visits & Meetings</span></div>
                     </CardContent>
                   </Card>
-                  
+
                   <Card className="glass-card bg-gradient-to-br from-background to-purple-500/5">
                     <CardContent className="pt-6">
                       <div className="flex items-center justify-between mb-4">
@@ -128,7 +128,7 @@ export default function EmployeeProfile() {
                       <div className="space-y-6 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-border before:to-transparent">
                         {profile.recent_visits.map((visit: any, idx: number) => (
                           <div key={idx} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                            
+
                             <div className="flex items-center justify-center w-10 h-10 rounded-full border-4 border-background bg-muted text-muted-foreground shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 shadow">
                               {visit.type === 'meeting' ? <UserCircle className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
                             </div>
@@ -146,7 +146,7 @@ export default function EmployeeProfile() {
                                 {visit.status}
                               </p>
                             </div>
-                            
+
                           </div>
                         ))}
                       </div>

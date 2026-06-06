@@ -20,6 +20,7 @@ export interface Employee {
   taskAssignmentAllowed: boolean;
   statusId: string;
   accountStatus: boolean;
+  travelMode?: "Bike" | "Scooty" | "Car";
 }
 
 export interface Role {

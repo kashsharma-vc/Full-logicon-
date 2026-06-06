@@ -86,24 +86,24 @@ export default function TrackingHistory() {
                   <p className="text-muted-foreground py-8 text-center">No route data available for the selected date.</p>
                 ) : (
                   <div className="space-y-6">
-                    {history.map((route: any) => (
-                      <div key={route.route_id} className="border border-border/50 rounded-xl p-4 bg-muted/10">
+                    {history.map((emp: any) => (
+                      <div key={emp.employee_id} className="border border-border/50 rounded-xl p-4 bg-muted/10">
                         <div className="flex justify-between items-center mb-4">
                           <h4 className="font-semibold text-lg">
-                            <Link to={`/employee/${route.employee_id}`} className="hover:underline text-primary">{route.employee_name}</Link>
-                            <span className="text-muted-foreground text-sm font-normal ml-2">(ID: {route.employee_id})</span>
+                            <Link to={`/employee/${emp.employee_id}`} className="hover:underline text-primary">{emp.employee_name}</Link>
+                            <span className="text-muted-foreground text-sm font-normal ml-2">(ID: {emp.employee_code})</span>
                           </h4>
-                          <Badge variant={route.status === 'completed' ? 'default' : 'secondary'}>
-                            {route.status}
+                          <Badge variant={emp.status === 'Completed' || emp.status === 'Offline' ? 'secondary' : 'default'}>
+                            {emp.status}
                           </Badge>
                         </div>
                         
                         <div className="mb-4">
-                          <p className="text-sm font-medium mb-2">Checkpoints ({route.completed_stops}/{route.total_stops} Completed)</p>
+                          <p className="text-sm font-medium mb-2">Checkpoints ({emp.timeline?.filter((t: any) => t.status === 'Completed').length || 0}/{emp.timeline?.length || 0} Completed)</p>
                           <div className="flex flex-col gap-2">
-                            {route.stops.map((stop: any) => (
-                              <div key={stop.site_id} className="flex items-center gap-2 bg-white/50 p-2 rounded-lg border border-white/50">
-                                <Badge variant={stop.status === 'completed' ? 'default' : 'outline'} className={stop.status === 'completed' ? 'bg-green-500 hover:bg-green-600' : ''}>
+                            {emp.timeline?.map((stop: any) => (
+                              <div key={stop.id} className="flex items-center gap-2 bg-white/50 p-2 rounded-lg border border-white/50">
+                                <Badge variant={stop.status === 'Completed' ? 'default' : 'outline'} className={stop.status === 'Completed' ? 'bg-green-500 hover:bg-green-600' : ''}>
                                   {stop.site_name} - {stop.status}
                                 </Badge>
                                 {stop.report_data && (
@@ -128,10 +128,10 @@ export default function TrackingHistory() {
                           </div>
                         </div>
 
-                        {route.current_location && (
+                        {emp.current_location && (
                           <div className="text-xs text-muted-foreground bg-background p-2 rounded-lg inline-block">
-                            <span className="font-medium text-foreground">Last Check-in:</span> {new Date(route.current_location.time).toLocaleTimeString()} at {route.current_location.site_name} 
-                            ({route.current_location.lat}, {route.current_location.lng})
+                            <span className="font-medium text-foreground">Last Check-in:</span> {new Date(emp.current_location.time).toLocaleTimeString()} at {emp.current_location.site_name} 
+                            ({emp.current_location.lat}, {emp.current_location.lng})
                           </div>
                         )}
                       </div>

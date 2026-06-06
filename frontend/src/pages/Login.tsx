@@ -34,9 +34,11 @@ const Login = () => {
     setIsLoading(true);
 
     try {
-      const BASE = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
+      // const BASE = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
+      const BASE = `https://fieldops.vibecopilot.ai/api`;
 
-      const response = await fetch(`${BASE}/api/auth/login/`, {
+      // const response = await fetch(`${BASE}/api/auth/login/`, {
+      const response = await fetch(`${BASE}/auth/login/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
