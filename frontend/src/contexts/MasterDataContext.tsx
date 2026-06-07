@@ -501,99 +501,94 @@ export function MasterDataProvider({ children }: { children: ReactNode }) {
 
   // Fetch from backend on mount
   React.useEffect(() => {
+    let intervalId: any = null;
     // Use the centralized apiClient
     import('@/services/api').then(({ apiClient }) => {
       const get = apiClient.get;
 
-    // Core entities
-    Promise.all([
-      get(`/employees/`),
-      get(`/roles/`),
-      get(`/departments/`),
-      get(`/status-masters/`),
-      get(`/role-permissions/`),
-      get(`/reporting-managers/`),
-    ]).then(([empData, roleData, deptData, statusData, permData, repData]) => {
-      if (Array.isArray(empData) && empData.length > 0) setEmployees(empData);
-      if (Array.isArray(roleData) && roleData.length > 0) setRoles(roleData);
-      if (Array.isArray(deptData) && deptData.length > 0) setDepartments(deptData);
-      if (Array.isArray(statusData) && statusData.length > 0) setStatusMaster(statusData);
-      if (Array.isArray(permData) && permData.length > 0) setRolePermissions(permData);
-      if (Array.isArray(repData) && repData.length > 0) setReportingManagers(repData);
-    });
-
-    // CRM entities
-    Promise.all([
-      get(`/crm/distributors/`),
-      get(`/crm/territories/`),
-      get(`/crm/sales-executives/`),
-      get(`/crm/sales-targets/`),
-      get(`/crm/distributor-links/`),
-      get(`/crm/leads/`),
-      get(`/crm/customers/`),
-    ]).then(([distData, terrData, seData, stData, dlData, leadData, custData]) => {
-      if (Array.isArray(distData) && distData.length > 0) setDistributors(distData);
-      if (Array.isArray(terrData) && terrData.length > 0) setTerritories(terrData);
-      if (Array.isArray(seData) && seData.length > 0) setSalesExecutives(seData);
-      if (Array.isArray(stData) && stData.length > 0) setSalesTargets(stData);
-      if (Array.isArray(dlData) && dlData.length > 0) setDistributorLinks(dlData);
-      if (Array.isArray(leadData) && leadData.length > 0) setLeads(leadData);
-      if (Array.isArray(custData) && custData.length > 0) setCustomers(custData);
-    });
-
-    // Inventory entities
-    Promise.all([
-      get(`/inventory/products/`),
-      get(`/inventory/categories/`),
-      get(`/inventory/uoms/`),
-      get(`/inventory/locations/`),
-      get(`/inventory/vendors/`),
-      get(`/inventory/pos-terminals/`),
-      get(`/inventory/pos-alerts/`),
-    ]).then(([prodData, catData, uomData, locData, vendData, termData, paData]) => {
-      if (Array.isArray(prodData) && prodData.length > 0) setProducts(prodData);
-      if (Array.isArray(catData) && catData.length > 0) setCategories(catData);
-      if (Array.isArray(uomData) && uomData.length > 0) setUoms(uomData);
-      if (Array.isArray(locData) && locData.length > 0) setLocations(locData);
-      if (Array.isArray(vendData) && vendData.length > 0) setVendors(vendData);
-      if (Array.isArray(termData) && termData.length > 0) setPosTerminals(termData);
-      if (Array.isArray(paData) && paData.length > 0) setPosAlerts(paData);
-    });
-
-    // Ops entities
-    Promise.all([
-      get(`/ops/meetings/`),
-      get(`/ops/alerts/`),
-      get(`/ops/attendance/`),
-      get(`/ops/geofence-alerts/`),
-      get(`/ops/leave-balances/`),
-      get(`/ops/performance-metrics/`),
-      get(`/ops/tracking-entries/`),
-      get(`/ops/employee-tasks/`),
-    ]).then(([meetData, alertData, attData, geoData, lbData, pmData, teData, etData]) => {
-      if (Array.isArray(meetData) && meetData.length > 0) setMeetings(meetData);
-      if (Array.isArray(alertData) && alertData.length > 0) setAlerts(alertData);
-      if (Array.isArray(attData) && attData.length > 0) setAttendanceEntries(attData);
-      if (Array.isArray(geoData) && geoData.length > 0) setGeoFenceAlerts(geoData);
-      if (Array.isArray(lbData) && lbData.length > 0) setLeaveBalances(lbData);
-      if (Array.isArray(pmData) && pmData.length > 0) setPerformanceMetrics(pmData);
-      if (Array.isArray(teData) && teData.length > 0) setTrackingEntries(teData);
-      if (Array.isArray(etData) && etData.length > 0) setEmployeeTasks(etData);
-    });
-
-    // Auto-refresh dynamic data every 5 seconds for real-time admin view
-    const pollingInterval = setInterval(() => {
+      // Core entities
       Promise.all([
-        get(`/ops/alerts/`),
-        get(`/ops/tracking-entries/`),
-      ]).then(([alertData, teData]) => {
-        if (Array.isArray(alertData)) setAlerts(alertData);
-        if (Array.isArray(teData)) setTrackingEntries(teData);
+        get(`/employees/`),
+        get(`/roles/`),
+        get(`/departments/`),
+        get(`/status-masters/`),
+        get(`/role-permissions/`),
+        get(`/reporting-managers/`),
+      ]).then(([empData, roleData, deptData, statusData, permData, repData]) => {
+        if (Array.isArray(empData) && empData.length > 0) setEmployees(empData);
+        if (Array.isArray(roleData) && roleData.length > 0) setRoles(roleData);
+        if (Array.isArray(deptData) && deptData.length > 0) setDepartments(deptData);
+        if (Array.isArray(statusData) && statusData.length > 0) setStatusMaster(statusData);
+        if (Array.isArray(permData) && permData.length > 0) setRolePermissions(permData);
+        if (Array.isArray(repData) && repData.length > 0) setReportingManagers(repData);
       });
-    }, 5000);
 
-    return () => clearInterval(pollingInterval);
+      // CRM entities
+      Promise.all([
+        get(`/crm/distributors/`),
+        get(`/crm/territories/`),
+        get(`/crm/sales-executives/`),
+        get(`/crm/sales-targets/`),
+        get(`/crm/distributor-links/`),
+        get(`/crm/leads/`),
+        get(`/crm/customers/`),
+      ]).then(([distData, terrData, seData, stData, dlData, leadData, custData]) => {
+        if (Array.isArray(distData) && distData.length > 0) setDistributors(distData);
+        if (Array.isArray(terrData) && terrData.length > 0) setTerritories(terrData);
+        if (Array.isArray(seData) && seData.length > 0) setSalesExecutives(seData);
+        if (Array.isArray(stData) && stData.length > 0) setSalesTargets(stData);
+        if (Array.isArray(dlData) && dlData.length > 0) setDistributorLinks(dlData);
+        if (Array.isArray(leadData) && leadData.length > 0) setLeads(leadData);
+        if (Array.isArray(custData) && custData.length > 0) setCustomers(custData);
+      });
+
+      // Inventory entities
+      Promise.all([
+        get(`/inventory/products/`),
+        get(`/inventory/categories/`),
+        get(`/inventory/uoms/`),
+        get(`/inventory/locations/`),
+        get(`/inventory/vendors/`),
+        get(`/inventory/pos-terminals/`),
+        get(`/inventory/pos-alerts/`),
+      ]).then(([prodData, catData, uomData, locData, vendData, termData, paData]) => {
+        if (Array.isArray(prodData) && prodData.length > 0) setProducts(prodData);
+        if (Array.isArray(catData) && catData.length > 0) setCategories(catData);
+        if (Array.isArray(uomData) && uomData.length > 0) setUoms(uomData);
+        if (Array.isArray(locData) && locData.length > 0) setLocations(locData);
+        if (Array.isArray(vendData) && vendData.length > 0) setVendors(vendData);
+        if (Array.isArray(termData) && termData.length > 0) setPosTerminals(termData);
+        if (Array.isArray(paData) && paData.length > 0) setPosAlerts(paData);
+      });
+
+      // Ops entities
+      Promise.all([
+        get(`/ops/meetings/`),
+        get(`/ops/alerts/`),
+        get(`/ops/attendance/`),
+        get(`/ops/geofence-alerts/`),
+        get(`/ops/leave-balances/`),
+        get(`/ops/performance-metrics/`),
+        get(`/ops/tracking-entries/`),
+        get(`/ops/employee-tasks/`),
+      ]).then(([meetData, alertData, attData, geoData, lbData, pmData, teData, etData]) => {
+        if (Array.isArray(meetData) && meetData.length > 0) setMeetings(meetData);
+        if (Array.isArray(alertData) && alertData.length > 0) setAlerts(alertData);
+        if (Array.isArray(attData) && attData.length > 0) setAttendanceEntries(attData);
+        if (Array.isArray(geoData) && geoData.length > 0) setGeoFenceAlerts(geoData);
+        if (Array.isArray(lbData) && lbData.length > 0) setLeaveBalances(lbData);
+        if (Array.isArray(pmData) && pmData.length > 0) setPerformanceMetrics(pmData);
+        if (Array.isArray(teData) && teData.length > 0) setTrackingEntries(teData);
+        if (Array.isArray(etData) && etData.length > 0) setEmployeeTasks(etData);
+      });
+
+      // Auto-refresh dynamic data every 5 seconds for real-time admin view
+      // Polling removed as requested by user
     });
+
+    return () => {
+      // Cleanup if needed in the future
+    };
   }, []);
 
   // Extended state

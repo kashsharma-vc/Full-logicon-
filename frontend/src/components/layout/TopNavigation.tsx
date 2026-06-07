@@ -133,8 +133,6 @@ export function TopNavigation({
     };
 
     checkNewAlerts();
-    const int = setInterval(checkNewAlerts, 10000);
-    return () => clearInterval(int);
   }, [userId]);
 
   // Helper to handle navigation

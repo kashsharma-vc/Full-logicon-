@@ -1,6 +1,6 @@
 // const host = window.location.hostname;
 // const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : `http://${host}:8000/api`;
-const BASE_URL = `https://fieldops.vibecopilot.ai/api/`;
+const BASE_URL = `https://fieldops.vibecopilot.ai/api`;
 
 const getHeaders = () => {
   return {
