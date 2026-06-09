@@ -77,6 +77,44 @@ class VisitLogSerializer(serializers.ModelSerializer):
         if 'attachment' in data:
             data['photo'] = data.pop('attachment')[0] if isinstance(data.getlist('attachment'), list) and data.getlist('attachment') else data.pop('attachment')
             
+        # Process dynamic photo fields (e.g. photo_doc_checklist) for form template
+        from django.core.files.storage import default_storage
+        import json
+        
+        report_data_dict = {}
+        report_data_is_str = False
+        
+        if 'report_data' in data:
+            if isinstance(data['report_data'], str):
+                try:
+                    report_data_dict = json.loads(data['report_data'])
+                    report_data_is_str = True
+                except:
+                    report_data_dict = {}
+            elif isinstance(data['report_data'], dict):
+                report_data_dict = data['report_data'].copy()
+                
+        request = self.context.get('request')
+        has_dynamic_photos = False
+        
+        for key in list(data.keys()):
+            if key.startswith('photo_'):
+                file_obj = data.pop(key)
+                # QueryDict returns a list of files for a key
+                if isinstance(file_obj, list):
+                    file_obj = file_obj[0]
+                    
+                path = default_storage.save(f'visit_proofs/{file_obj.name}', file_obj)
+                url = default_storage.url(path)
+                if request:
+                    url = request.build_absolute_uri(url)
+                
+                report_data_dict[key] = url
+                has_dynamic_photos = True
+                
+        if has_dynamic_photos:
+            data['report_data'] = json.dumps(report_data_dict) if report_data_is_str else report_data_dict
+            
         return super().to_internal_value(data)
 
 class SiteVisitFormTemplateSerializer(serializers.ModelSerializer):

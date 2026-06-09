@@ -115,6 +115,7 @@ class AdHocMeeting(models.Model):
         ('Upcoming', 'Upcoming'),
         ('In Progress', 'In Progress'),
         ('Completed', 'Completed'),
+        ('Closed', 'Closed'),
         ('Delayed', 'Delayed')
     )
     status = models.CharField(max_length=50, choices=STATUS_CHOICES, default='Upcoming')
@@ -143,6 +144,8 @@ class AdHocMeeting(models.Model):
     end_time = models.DateTimeField(null=True, blank=True)
     end_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     end_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    
+    photo = models.ImageField(upload_to='meeting_photos/', null=True, blank=True)
     
     class Meta:
         ordering = ['-date', '-time']

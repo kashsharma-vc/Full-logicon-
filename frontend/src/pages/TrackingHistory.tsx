@@ -93,17 +93,17 @@ export default function TrackingHistory() {
                             <Link to={`/employee/${emp.employee_id}`} className="hover:underline text-primary">{emp.employee_name}</Link>
                             <span className="text-muted-foreground text-sm font-normal ml-2">(ID: {emp.employee_code})</span>
                           </h4>
-                          <Badge variant={emp.status === 'Completed' || emp.status === 'Offline' ? 'secondary' : 'default'}>
+                          <Badge variant={emp.status === 'Completed' || emp.status === 'Closed' || emp.status === 'Offline' ? 'secondary' : 'default'}>
                             {emp.status}
                           </Badge>
                         </div>
                         
                         <div className="mb-4">
-                          <p className="text-sm font-medium mb-2">Checkpoints ({emp.timeline?.filter((t: any) => t.status === 'Completed').length || 0}/{emp.timeline?.length || 0} Completed)</p>
+                          <p className="text-sm font-medium mb-2">Checkpoints ({emp.timeline?.filter((t: any) => t.status === 'Completed' || t.status === 'Closed').length || 0}/{emp.timeline?.length || 0} Completed)</p>
                           <div className="flex flex-col gap-2">
                             {emp.timeline?.map((stop: any) => (
                               <div key={stop.id} className="flex items-center gap-2 bg-white/50 p-2 rounded-lg border border-white/50">
-                                <Badge variant={stop.status === 'Completed' ? 'default' : 'outline'} className={stop.status === 'Completed' ? 'bg-green-500 hover:bg-green-600' : ''}>
+                                <Badge variant={stop.status === 'Completed' || stop.status === 'Closed' ? 'default' : 'outline'} className={stop.status === 'Completed' || stop.status === 'Closed' ? 'bg-green-500 hover:bg-green-600' : ''}>
                                   {stop.site_name} - {stop.status}
                                 </Badge>
                                 {stop.report_data && (

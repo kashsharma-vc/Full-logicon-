@@ -6,8 +6,10 @@ import { apiClient } from "@/services/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ReportViewModal } from "@/components/tracking/ReportViewModal";
+import { format } from "date-fns";
+import { Input } from "@/components/ui/input";
 import { ArrowLeft, UserCircle, Briefcase, Building2, MapPin, Calendar, Activity, CheckCircle2 } from "lucide-react";
-
 export default function EmployeeProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -15,6 +17,11 @@ export default function EmployeeProfile() {
   const [isDark, setIsDark] = useState(false);
   const [profile, setProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  
+  const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
+  const [timelineData, setTimelineData] = useState<any[]>([]);
+  const [selectedActivity, setSelectedActivity] = useState<any>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
@@ -35,9 +42,29 @@ export default function EmployeeProfile() {
       }
     };
     if (id) {
+    };
+    if (id) {
       fetchProfile();
     }
   }, [id]);
+
+  useEffect(() => {
+    const fetchTimeline = async () => {
+      try {
+        const data = await apiClient.get(`/field-tracking/admin/live/${id}/?date=${selectedDate}`);
+        if (data && data.timeline) {
+          setTimelineData(data.timeline);
+        } else {
+          setTimelineData([]);
+        }
+      } catch (err) {
+        console.error("Failed to fetch employee timeline", err);
+      }
+    };
+    if (id) {
+      fetchTimeline();
+    }
+  }, [id, selectedDate]);
 
   return (
     <MasterDataProvider>
@@ -118,33 +145,57 @@ export default function EmployeeProfile() {
 
                 {/* Recent Visits Timeline */}
                 <Card className="glass-card">
-                  <CardHeader>
-                    <CardTitle className="text-lg">Recent Field Activity</CardTitle>
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                    <CardTitle className="text-lg">Daily Activity Log</CardTitle>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Date:</span>
+                      <Input 
+                        type="date" 
+                        value={selectedDate} 
+                        onChange={(e) => setSelectedDate(e.target.value)}
+                        className="w-auto h-9"
+                      />
+                    </div>
                   </CardHeader>
                   <CardContent>
-                    {profile.recent_visits.length === 0 ? (
-                      <p className="text-muted-foreground text-center py-4">No recent activity recorded.</p>
+                    {timelineData.length === 0 ? (
+                      <p className="text-muted-foreground text-center py-4">No activity recorded for this date.</p>
                     ) : (
                       <div className="space-y-6 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-border before:to-transparent">
-                        {profile.recent_visits.map((visit: any, idx: number) => (
+                        {timelineData.map((visit: any, idx: number) => (
                           <div key={idx} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
 
                             <div className="flex items-center justify-center w-10 h-10 rounded-full border-4 border-background bg-muted text-muted-foreground shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 shadow">
-                              {visit.type === 'meeting' ? <UserCircle className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                              {visit.type === 'Meeting' ? <UserCircle className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
                             </div>
 
                             <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] p-4 rounded-xl border border-border/50 bg-background shadow-sm">
                               <div className="flex items-center justify-between mb-2">
-                                <Badge variant={visit.type === 'meeting' ? 'secondary' : 'default'} className="text-xs">
-                                  {visit.type === 'meeting' ? 'Ad-Hoc Meeting' : 'Planned Visit'}
+                                <Badge variant={visit.type === 'Meeting' ? 'secondary' : 'default'} className="text-xs">
+                                  {visit.type === 'Meeting' ? 'Meeting' : 'Check-in'}
                                 </Badge>
-                                <span className="text-xs text-muted-foreground">{new Date(visit.time).toLocaleString()}</span>
+                                <span className="text-xs text-muted-foreground">{new Date(visit.time).toLocaleTimeString()}</span>
                               </div>
                               <h4 className="font-semibold">{visit.site_name}</h4>
-                              <p className="text-sm text-muted-foreground flex items-center gap-1 mt-1">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                                {visit.status}
-                              </p>
+                              <div className="flex items-center justify-between mt-2">
+                                <p className="text-sm text-muted-foreground flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                                  {visit.status}
+                                </p>
+                                {(visit.report_data || visit.attachment_url) && (
+                                  <Button 
+                                    variant="outline" 
+                                    size="sm" 
+                                    className="h-7 text-xs"
+                                    onClick={() => {
+                                      setSelectedActivity(visit);
+                                      setIsModalOpen(true);
+                                    }}
+                                  >
+                                    View Form
+                                  </Button>
+                                )}
+                              </div>
                             </div>
 
                           </div>
@@ -157,6 +208,15 @@ export default function EmployeeProfile() {
             )}
           </div>
         </main>
+        
+        {selectedActivity && (
+          <ReportViewModal
+            isOpen={isModalOpen}
+            onClose={() => setIsModalOpen(false)}
+            reportData={selectedActivity.report_data || {}}
+            siteName={selectedActivity.site_name || "Site"}
+          />
+        )}
       </div>
     </MasterDataProvider>
   );

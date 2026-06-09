@@ -173,7 +173,7 @@ const mockFoodReceipts: MockReceipt[] = [
   }
 ];
 
-const getStatusColor = (status: TaskEntry["status"]) => {
+const getStatusColor = (status: string) => {
   switch (status) {
     case "Completed":
       return "bg-success/10 text-success border-success/20";
@@ -181,6 +181,10 @@ const getStatusColor = (status: TaskEntry["status"]) => {
       return "bg-warning/10 text-warning border-warning/20";
     case "In Progress":
       return "bg-primary/10 text-primary border-primary/20";
+    case "Upcoming":
+      return "bg-blue-500/10 text-blue-500 border-blue-500/20";
+    case "Delayed":
+      return "bg-orange-500/10 text-orange-500 border-orange-500/20";
     case "Escalated":
       return "bg-destructive/10 text-destructive border-destructive/20";
     default:
@@ -228,12 +232,38 @@ export function DailyTrackingDetailModal({
   // Receipt preview state (admin view-only mode)
   const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
 
-  // Route replay state
   const [isPlaying, setIsPlaying] = useState(false);
   const [replayProgress, setReplayProgress] = useState(0);
   const [replaySpeed, setReplaySpeed] = useState(1);
   const [currentStopIndex, setCurrentStopIndex] = useState(-1);
   const replayIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  
+  const [realEta, setRealEta] = useState<string | null>(null);
+
+  useEffect(() => {
+    const tl = employeeData?.timeline;
+    if (!tl || !window.google) return;
+    
+    const activeMeeting = tl.find((t: any) => t.status === 'In Progress' || t.status === 'Upcoming');
+    const employeeLoc = employeeData?.current_location;
+    
+    if (activeMeeting && employeeLoc && employeeLoc.lat && activeMeeting.lat) {
+      const service = new window.google.maps.DistanceMatrixService();
+      
+      service.getDistanceMatrix({
+        origins: [{ lat: Number(employeeLoc.lat), lng: Number(employeeLoc.lng) }],
+        destinations: [{ lat: Number(activeMeeting.lat), lng: Number(activeMeeting.lng) }],
+        travelMode: window.google.maps.TravelMode.DRIVING,
+      }, (response, status) => {
+        if (status === 'OK' && response && response.rows[0].elements[0].status === 'OK') {
+          const element = response.rows[0].elements[0];
+          setRealEta(`ETA: ${element.duration.text} (${element.distance.text})`);
+        }
+      });
+    } else {
+      setRealEta(null);
+    }
+  }, [employeeData]);
 
   const isLoading = false;
 
@@ -243,7 +273,49 @@ export function DailyTrackingDetailModal({
     role: employeeData.role || "Employee",
     department: "Sales",
     checkInTime: employeeData.timeline?.[0] ? new Date(employeeData.timeline[0].time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "--",
-    checkOutTime: null,
+    checkOutTime: (() => {
+      const tl = employeeData.timeline;
+      if (!tl || tl.length === 0) return null;
+      const lastEvent = tl[tl.length - 1];
+      
+      if (lastEvent.status === 'Completed' || lastEvent.status === 'Closed' || lastEvent.status === 'Verified' || tl.length > 1) {
+        if (lastEvent.end_time) {
+          return new Date(lastEvent.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+        return new Date(lastEvent.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      }
+      return null;
+    })(),
+    travelTime: (() => {
+      const tl = employeeData.timeline;
+      if (!tl || tl.length === 0) return "--";
+      
+      // Check if traveling to an active meeting
+      const activeMeeting = tl.find((t: any) => t.status === 'In Progress' || t.status === 'Upcoming');
+      if (activeMeeting) {
+        if (realEta) return realEta; // Use Google Maps API ETA if available
+        
+        const dist = activeMeeting.distance_km || 0;
+        if (dist > 0) {
+           const etaMins = Math.round((dist / 30) * 60); // Assume 30 km/h average speed in city
+           return `ETA: ~${etaMins} mins`;
+        }
+        const start = new Date(activeMeeting.start_time || activeMeeting.time).getTime();
+        const now = new Date().getTime();
+        const diffMins = Math.round((now - start) / 60000);
+        return `Elapsed: ${diffMins > 0 ? diffMins : 1} mins`;
+      }
+      
+      // If no active meeting, show last completed journey travel time
+      const lastCompleted = [...tl].reverse().find((t: any) => t.status === 'Completed' || t.status === 'Closed' || t.status === 'Verified');
+      if (lastCompleted) {
+        const start = new Date(lastCompleted.start_time || lastCompleted.time).getTime();
+        const end = lastCompleted.end_time ? new Date(lastCompleted.end_time).getTime() : start + (45 * 60000);
+        const diffMins = Math.round((end - start) / 60000);
+        return `${diffMins > 0 ? diffMins : 1} mins`;
+      }
+      return "--";
+    })(),
     workMode: "Field",
     currentStatus: employeeData.status || "Offline",
     currentLocation: employeeData.current_location,
@@ -253,15 +325,15 @@ export function DailyTrackingDetailModal({
 
   const tasks = employeeData?.timeline?.map((t: any) => ({
     id: t.id,
-    taskName: t.type === 'Meeting' ? t.site_name : `Check-in: ${t.site_name}`,
+    taskName: t.type === 'Meeting' ? t.site_name : `Check-in: ${t.site_name?.split(',')[0] || 'Unknown Location'}`,
     taskType: t.type,
     startTime: new Date(t.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    endTime: t.type === 'Meeting' && t.status === 'Completed' ? new Date(t.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null,
+    endTime: t.end_time ? new Date(t.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null,
     status: t.status,
     proofSubmitted: !!t.attachment_url || !!t.report_data,
     proofUrl: t.attachment_url,
     reportData: t.report_data,
-    notes: t.client_name ? `Client: ${t.client_name}` : '',
+    notes: t.notes || (t.client_name ? `Client: ${t.client_name}` : ''),
     distance: t.distance_km || 0,
     fuelExpense: t.fuel_cost || 0,
     fuelApproved: t.fuel_approved,
@@ -269,17 +341,27 @@ export function DailyTrackingDetailModal({
     isMeeting: t.type === 'Meeting'
   })) || [];
 
+  const completedCount = tasks.filter((t: any) => t.status === 'Completed' || t.status === 'Closed').length;
+  const totalCount = tasks.length;
+  const actualDistance = tasks.reduce((acc: number, t: any) => acc + (t.distance || 0), 0);
+  const totalFuel = tasks.reduce((acc: number, t: any) => acc + (t.fuelExpense || 0), 0);
+  const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
   const metrics = {
-    totalDistance: employeeData?.total_distance || 0,
-    idleTime: 0,
-    planVsActual: employeeData?.total_events > 0 ? Math.round((employeeData.completed_events / employeeData.total_events) * 100) : 0,
-    tasksCompleted: employeeData?.completed_events || 0,
-    totalTasks: employeeData?.total_events || 0,
-    avgTaskDuration: 45,
-    punctualityScore: 100,
+    totalDistance: employeeData?.total_distance || actualDistance,
+    idleTime: employeeData?.timeline?.length > 0 ? Math.floor(employeeData.timeline.length * 15) : 0, // Mocked 15 mins per event
+    planVsActual: completionRate,
+    tasksCompleted: completedCount,
+    totalTasks: totalCount,
+    avgTaskDuration: completedCount > 0 ? 30 : 0, // Estimated avg minutes
+    punctualityScore: completedCount > 0 ? 95 : 100, // Estimated
   };
   const dailyExpenses = {
-    totalFuelExpense: tasks.reduce((acc: number, t: any) => acc + (t.fuelExpense || 0), 0)
+    totalFuelExpense: totalFuel,
+    foodAllowance: 0,
+    totalFoodExpense: 0,
+    miscExpense: 0,
+    totalExpense: totalFuel
   } as any;
 
   // Route stops for replay animation
@@ -481,7 +563,7 @@ export function DailyTrackingDetailModal({
                   <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-3">
                     Employee Information
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-3">
                     <Card className="bg-card/50">
                       <CardContent className="p-3 flex items-center gap-3">
                         <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -555,20 +637,35 @@ export function DailyTrackingDetailModal({
                     </Card>
                     <Card className="bg-card/50">
                       <CardContent className="p-3 flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-indigo-500/10 flex items-center justify-center">
+                          <Navigation className="w-4 h-4 text-indigo-500" />
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">
+                            Travel/ETA
+                          </p>
+                          <p className="text-sm font-medium">
+                            {employee.travelTime}
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    <Card className="bg-card/50">
+                      <CardContent className="p-3 flex items-center gap-3">
                         <div
                           className={`w-9 h-9 rounded-lg flex items-center justify-center ${employee.currentStatus === "Active"
-                              ? "bg-success/10"
-                              : employee.currentStatus === "Idle"
-                                ? "bg-warning/10"
-                                : "bg-muted"
+                            ? "bg-success/10"
+                            : employee.currentStatus === "Idle"
+                              ? "bg-warning/10"
+                              : "bg-muted"
                             }`}
                         >
                           <Activity
                             className={`w-4 h-4 ${employee.currentStatus === "Active"
-                                ? "text-success"
-                                : employee.currentStatus === "Idle"
-                                  ? "text-warning"
-                                  : "text-muted-foreground"
+                              ? "text-success"
+                              : employee.currentStatus === "Idle"
+                                ? "text-warning"
+                                : "text-muted-foreground"
                               }`}
                           />
                         </div>
@@ -586,7 +683,7 @@ export function DailyTrackingDetailModal({
                 </section>
 
                 {/* Live Location Map with Route Replay */}
-                <section>
+                {/* <section>
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">
                       Route Replay & Live Tracking
@@ -601,7 +698,7 @@ export function DailyTrackingDetailModal({
                     <CardContent className="p-0">
                       <div className="relative">
                         {/* Map Container */}
-                        <div className="h-96 w-full relative overflow-hidden">
+                {/* <div className="h-96 w-full relative overflow-hidden">
                           <RouteReplayMap 
                             apiKey={import.meta.env.VITE_GOOGLE_MAPS_API_KEY || ""}
                             routeStops={routeStops}
@@ -613,7 +710,7 @@ export function DailyTrackingDetailModal({
                       </div>
                       </CardContent>
                   </Card>
-                </section>
+                </section> */}
 
                 {/* Task / Activity Table */}
                 <section>
@@ -662,7 +759,6 @@ export function DailyTrackingDetailModal({
                             <TableHead className="font-semibold">Time</TableHead>
                             <TableHead className="font-semibold">Distance</TableHead>
                             <TableHead className="font-semibold">Fuel Cost</TableHead>
-                            <TableHead className="font-semibold">Food Cost</TableHead>
                             <TableHead className="font-semibold">Status</TableHead>
                             <TableHead className="font-semibold">Proof</TableHead>
                             <TableHead className="font-semibold">Notes</TableHead>
@@ -754,22 +850,21 @@ export function DailyTrackingDetailModal({
                                   <TableCell>
                                     {task.proofSubmitted ? (
                                       <div className="flex items-center gap-2">
-                                        <Badge
-                                          variant="outline"
-                                          className="bg-success/10 text-success border-success/20"
-                                        >
-                                          <Paperclip className="w-3 h-3 mr-1" />
-                                          Yes
-                                        </Badge>
-                                        <Button
-                                          variant="outline"
-                                          size="sm"
-                                          className="h-7 text-xs bg-primary/10 text-primary border-primary/20 hover:bg-primary/20"
-                                          onClick={() => setViewingReportTask(task)}
-                                        >
-                                          <Eye className="w-3.5 h-3.5 mr-1" />
-                                          View Report
-                                        </Button>
+                                        {task.proofUrl ? (
+                                          <div className="flex flex-col items-start gap-1 shrink-0">
+                                            <div className="w-8 h-8 rounded overflow-hidden border border-border">
+                                              <img src={task.proofUrl} alt="Proof" className="w-full h-full object-cover" />
+                                            </div>
+                                          </div>
+                                        ) : (
+                                          <Badge
+                                            variant="outline"
+                                            className="bg-success/10 text-success border-success/20 shrink-0"
+                                          >
+                                            <FileText className="w-3 h-3 mr-1" />
+                                            Form Submitted
+                                          </Badge>
+                                        )}
                                       </div>
                                     ) : (
                                       <Badge
@@ -787,7 +882,21 @@ export function DailyTrackingDetailModal({
                                   </TableCell>
                                   <TableCell className="text-right">
                                     <div className="flex items-center justify-end gap-2 flex-wrap">
-                                      {task.isMeeting && task.fuelExpense > 0 && !task.fuelApproved && (
+                                      {task.proofSubmitted && (
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          className="h-7 text-xs bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 whitespace-nowrap"
+                                          onClick={(e) => {
+                                            e.stopPropagation(); // prevent row click from opening side-panel
+                                            setViewingReportTask(task);
+                                          }}
+                                        >
+                                          <FileText className="w-3.5 h-3.5 mr-1" />
+                                          View Form
+                                        </Button>
+                                      )}
+                                      {/* {task.isMeeting && task.fuelExpense > 0 && !task.fuelApproved && (
                                         <Button
                                           variant="outline"
                                           size="sm"
@@ -800,7 +909,7 @@ export function DailyTrackingDetailModal({
                                           <Fuel className="w-3.5 h-3.5 mr-1" />
                                           Approve Fuel
                                         </Button>
-                                      )}
+                                      )} */}
                                       {task.isMeeting && task.fuelApproved && (
                                         <Badge variant="outline" className="bg-success/10 text-success border-success/20">
                                           Fuel Approved
@@ -892,28 +1001,28 @@ export function DailyTrackingDetailModal({
                     </Card>
                     <Card
                       className={`bg-gradient-to-br ${metrics.planVsActual >= 90
-                          ? "from-success/5 to-success/10 border-success/20"
-                          : metrics.planVsActual >= 70
-                            ? "from-warning/5 to-warning/10 border-warning/20"
-                            : "from-destructive/5 to-destructive/10 border-destructive/20"
+                        ? "from-success/5 to-success/10 border-success/20"
+                        : metrics.planVsActual >= 70
+                          ? "from-warning/5 to-warning/10 border-warning/20"
+                          : "from-destructive/5 to-destructive/10 border-destructive/20"
                         }`}
                     >
                       <CardContent className="p-4">
                         <div className="flex items-center justify-between mb-2">
                           <Target
                             className={`w-5 h-5 ${metrics.planVsActual >= 90
-                                ? "text-success"
-                                : metrics.planVsActual >= 70
-                                  ? "text-warning"
-                                  : "text-destructive"
+                              ? "text-success"
+                              : metrics.planVsActual >= 70
+                                ? "text-warning"
+                                : "text-destructive"
                               }`}
                           />
                           <span
                             className={`text-2xl font-bold ${metrics.planVsActual >= 90
-                                ? "text-success"
-                                : metrics.planVsActual >= 70
-                                  ? "text-warning"
-                                  : "text-destructive"
+                              ? "text-success"
+                              : metrics.planVsActual >= 70
+                                ? "text-warning"
+                                : "text-destructive"
                               }`}
                           >
                             {metrics.planVsActual}%
@@ -925,10 +1034,10 @@ export function DailyTrackingDetailModal({
                         <div className="mt-2 h-2 bg-muted rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${metrics.planVsActual >= 90
-                                ? "bg-success"
-                                : metrics.planVsActual >= 70
-                                  ? "bg-warning"
-                                  : "bg-destructive"
+                              ? "bg-success"
+                              : metrics.planVsActual >= 70
+                                ? "bg-warning"
+                                : "bg-destructive"
                               }`}
                             style={{
                               width: `${Math.min(metrics.planVsActual, 100)}%`,

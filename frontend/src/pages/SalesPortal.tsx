@@ -755,11 +755,11 @@ function SalesPortalContent() {
           <div className="flex items-center justify-between gap-4">
             {/* Logo */}
             <div className="flex items-center gap-3 shrink-0">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center">
-                <Building2 className="w-6 h-6 text-primary-foreground" />
+              <div className="h-10 flex items-center justify-center">
+                <img src="/logicon-logo.png" alt="Logicon Logo" className="h-full object-contain" />
               </div>
               <div className="hidden sm:block">
-                <h1 className="font-display font-bold text-lg gradient-text">Field Senses</h1>
+                <h1 className="font-display font-bold text-lg gradient-text">Logicon</h1>
                 <p className="text-xs text-muted-foreground">Sales Portal</p>
               </div>
             </div>

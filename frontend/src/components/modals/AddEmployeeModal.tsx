@@ -1,7 +1,7 @@
+import { API_ROOT } from "@/config";
 import { useState, useEffect } from 'react';
 import { useToast } from "@/components/ui/use-toast";
 
-const API = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
 
 interface AddEmployeeModalProps {
   onClose: () => void;
@@ -36,8 +36,8 @@ export function AddEmployeeModal({ onClose, onSuccess, initialData, requestId }:
 
   useEffect(() => {
     Promise.all([
-      fetch(`${API}/api/roles/`).then(r => r.json()).catch(() => []),
-      fetch(`${API}/api/departments/`).then(r => r.json()).catch(() => []),
+      fetch(`${API_ROOT}/api/roles/`).then(r => r.json()).catch(() => []),
+      fetch(`${API_ROOT}/api/departments/`).then(r => r.json()).catch(() => []),
     ]).then(([rolesData, deptsData]) => {
       setRoles(Array.isArray(rolesData) ? rolesData : []);
       setDepartments(Array.isArray(deptsData) ? deptsData : []);
@@ -59,7 +59,7 @@ export function AddEmployeeModal({ onClose, onSuccess, initialData, requestId }:
     if (!payload.departmentId) payload.departmentId = null as any;
 
     try {
-      const response = await fetch(`${API}/api/employees/`, {
+      const response = await fetch(`${API_ROOT}/api/employees/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -70,7 +70,7 @@ export function AddEmployeeModal({ onClose, onSuccess, initialData, requestId }:
         if (requestId) {
           // Mark the request as approved
           try {
-            await fetch(`${API}/api/registration-requests/${requestId}/`, {
+            await fetch(`${API_ROOT}/api/registration-requests/${requestId}/`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ status: 'approved' })
@@ -82,7 +82,7 @@ export function AddEmployeeModal({ onClose, onSuccess, initialData, requestId }:
 
         // Post a New Employee Notification
         try {
-          await fetch(`${API}/api/ops/alerts/`, {
+          await fetch(`${API_ROOT}/api/ops/alerts/`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

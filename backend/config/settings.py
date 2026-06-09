@@ -147,6 +147,8 @@ REST_FRAMEWORK = {
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    'DATE_INPUT_FORMATS': ['%d-%m-%Y', '%Y-%m-%d', 'iso-8601'],
+    'DATETIME_INPUT_FORMATS': ['%d-%m-%Y %H:%M:%S', '%Y-%m-%d %H:%M:%S', 'iso-8601'],
 }
 
 from datetime import timedelta

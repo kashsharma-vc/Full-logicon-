@@ -1,3 +1,4 @@
+import { API_ROOT } from "@/config";
 import { useState, useEffect } from "react";
 import { Bell, BellOff, Clock, CheckCircle2, AlertTriangle, UserCircle, MessageSquare, Calendar } from "lucide-react";
 import { useMasterData } from "@/contexts/MasterDataContext";
@@ -7,7 +8,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Badge } from "@/components/ui/badge";
 import { motion, AnimatePresence } from "framer-motion";
 
-const API = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
 
 interface Alert {
   id: string;
@@ -42,7 +42,7 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
       let combinedAlerts: Alert[] = [];
 
       // 1. Fetch backend global alerts
-      const res = await fetch(`${API}/api/ops/alerts/?resolved=False`);
+      const res = await fetch(`${API_ROOT}/api/ops/alerts/?resolved=False`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -52,7 +52,7 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
 
       if (userId) {
         // 2. Fetch unread messages
-        const msgRes = await fetch(`${API}/api/ops/messages/`, { headers: { 'X-User-Id': userId }});
+        const msgRes = await fetch(`${API_ROOT}/api/ops/messages/`, { headers: { 'X-User-Id': userId }});
         if (msgRes.ok) {
           const json = await msgRes.json();
           const allMsgs = Array.isArray(json) ? json : (json.results || []);
@@ -74,7 +74,7 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
         }
 
         // 3. Fetch upcoming new meetings
-        const meetRes = await fetch(`${API}/api/ops/meetings/`, { headers: { 'X-User-Id': userId }});
+        const meetRes = await fetch(`${API_ROOT}/api/ops/meetings/`, { headers: { 'X-User-Id': userId }});
         if (meetRes.ok) {
           const json = await meetRes.json();
           const allMeets = Array.isArray(json) ? json : (json.results || []);
@@ -122,7 +122,7 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
   const handleMarkResolved = async (alert: Alert) => {
     if (alert.type === 'message' && alert.relatedEntityId) {
       try {
-        await fetch(`${API}/api/ops/messages/${alert.relatedEntityId}/mark_read/`, { method: 'POST', headers: { 'X-User-Id': userId }});
+        await fetch(`${API_ROOT}/api/ops/messages/${alert.relatedEntityId}/mark_read/`, { method: 'POST', headers: { 'X-User-Id': userId }});
         setAlerts(prev => prev.filter(a => a.id !== alert.id));
       } catch (e) {}
     } else if (alert.type === 'meeting' && alert.relatedEntityId) {
@@ -132,7 +132,7 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
       setAlerts(prev => prev.filter(a => a.id !== alert.id));
     } else {
       try {
-        await fetch(`${API}/api/ops/alerts/${alert.id}/`, {
+        await fetch(`${API_ROOT}/api/ops/alerts/${alert.id}/`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ resolved: true })
@@ -154,7 +154,7 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
         content: replyText,
         ...(groupName ? { groupName } : { receiverId: senderId })
       };
-      await fetch(`${API}/api/ops/messages/`, {
+      await fetch(`${API_ROOT}/api/ops/messages/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
         body: JSON.stringify(payload)

@@ -95,6 +95,10 @@ class CheckInView(generics.CreateAPIView):
         if not site:
             # Dynamically create the site since it was omitted
             site_name = serializer.validated_data.get('site_name', f"Ad-Hoc Site ({recorded_lat}, {recorded_lng})")
+            
+            if 'Samruddhi' in site_name:
+                site_name = f"Ad-Hoc Check-In"
+
             site = Site.objects.create(
                 name=site_name,
                 address=f"Auto-generated check-in location",
@@ -118,7 +122,8 @@ class CheckInView(generics.CreateAPIView):
             
         # Update meeting status if provided and check-in is verified
         if meeting and is_verified:
-            meeting.status = 'In Progress'
+            meeting.status = 'Completed'
+            meeting.end_time = timezone.now()
             meeting.save()
         
         # Save the log with the created or existing site
@@ -164,6 +169,7 @@ class VisitLogUpdateView(generics.UpdateAPIView):
         # If the visit log is linked to a meeting, completing the form marks the meeting as Completed
         if visit_log.meeting and visit_log.report_data:
             visit_log.meeting.status = 'Completed'
+            visit_log.meeting.end_time = timezone.now()
             visit_log.meeting.save()
             
         from .models import AuditLog
@@ -207,21 +213,39 @@ class AdminLiveOverviewView(generics.ListAPIView):
             # Combine into a timeline
             timeline = []
             for log in visit_logs:
+                # If a visit log is linked to a meeting, skip adding it as a separate check-in
+                # to avoid duplicate rows, as its data is merged into the meeting row.
+                if log.meeting:
+                    continue
+                    
+                site_display_name = log.site.name
                 timeline.append({
                     'type': 'Check-in',
                     'id': f"visit_{log.id}",
-                    'site_name': log.site.name,
+                    'site_name': site_display_name,
                     'lat': log.recorded_lat,
                     'lng': log.recorded_lng,
                     'time': log.check_in_time.isoformat(),
+                    'end_time': log.check_in_time.isoformat(),
                     'status': 'Completed',
                     'distance_km': 0,
                     'fuel_cost': 0,
+                    'notes': log.remarks,
                     'report_data': log.report_data,
                     'attachment_url': request.build_absolute_uri(log.photo.url) if log.photo else None
                 })
             
             for m in meetings:
+                meeting_photo = m.photo if m.photo else None
+                meeting_report = None
+                
+                # Fetch linked visit log data to merge into the meeting row
+                linked_visit = m.visit_logs.first()
+                if linked_visit:
+                    if not meeting_photo and linked_visit.photo:
+                        meeting_photo = linked_visit.photo
+                    meeting_report = linked_visit.report_data
+                
                 timeline.append({
                     'type': 'Meeting',
                     'id': f"meeting_{m.id}",
@@ -233,7 +257,10 @@ class AdminLiveOverviewView(generics.ListAPIView):
                     'status': m.status,
                     'distance_km': m.distance_km,
                     'fuel_cost': m.fuel_cost,
-                    'fuel_approved': m.fuel_approved
+                    'fuel_approved': m.fuel_approved,
+                    'end_time': m.end_time.isoformat() if m.end_time else None,
+                    'report_data': meeting_report,
+                    'attachment_url': request.build_absolute_uri(meeting_photo.url) if meeting_photo else None
                 })
                 
             # Sort timeline by time
@@ -243,28 +270,69 @@ class AdminLiveOverviewView(generics.ListAPIView):
             current_location = None
             total_distance = sum(item.get('distance_km', 0) for item in timeline)
             
-            latest_visit = visit_logs.order_by('-check_in_time').first()
-            latest_meeting = meetings.order_by('-created_at').first()
-            
-            if latest_visit and (not latest_meeting or latest_visit.check_in_time > latest_meeting.created_at):
-                status = 'At Site'
-                current_location = {
-                    'lat': latest_visit.recorded_lat,
-                    'lng': latest_visit.recorded_lng,
-                    'time': latest_visit.check_in_time.isoformat(),
-                    'site_name': latest_visit.site.name
-                }
-            elif latest_meeting:
-                if latest_meeting.status in ['In Progress', 'Upcoming']:
-                    status = 'Traveling'
+            # Find any actively running meeting
+            active_meeting = None
+            for m in meetings:
+                if m.status == 'In Progress':
+                    active_meeting = m
+                    break
+                    
+            if active_meeting:
+                linked_visit = active_meeting.visit_logs.first()
+                if linked_visit:
+                    status = 'At Site'
+                    current_location = {
+                        'lat': active_meeting.destination_lat,
+                        'lng': active_meeting.destination_lng,
+                        'time': linked_visit.check_in_time.isoformat(),
+                        'site_name': active_meeting.meeting_title
+                    }
                 else:
-                    status = 'Idle'
-                current_location = {
-                    'lat': latest_meeting.current_lat,
-                    'lng': latest_meeting.current_lng,
-                    'time': latest_meeting.created_at.isoformat(),
-                    'site_name': 'In Transit'
-                }
+                    status = 'Traveling'
+                    current_location = {
+                        'lat': active_meeting.current_lat,
+                        'lng': active_meeting.current_lng,
+                        'time': (active_meeting.start_time or active_meeting.created_at).isoformat(),
+                        'site_name': 'In Transit to ' + active_meeting.meeting_title
+                    }
+            else:
+                # No active meeting. Fallback to latest
+                latest_visit = visit_logs.order_by('-check_in_time').first()
+                latest_meeting = meetings.order_by('-created_at').first()
+                
+                if latest_meeting:
+                    if latest_meeting.status in ['Completed', 'Closed']:
+                        status = latest_meeting.status
+                        current_location = {
+                            'lat': latest_meeting.destination_lat,
+                            'lng': latest_meeting.destination_lng,
+                            'time': (latest_meeting.end_time or latest_meeting.created_at).isoformat(),
+                            'site_name': latest_meeting.meeting_title
+                        }
+                    elif latest_meeting.status == 'Upcoming':
+                        status = 'Not Started'
+                        current_location = {
+                            'lat': latest_meeting.current_lat,
+                            'lng': latest_meeting.current_lng,
+                            'time': latest_meeting.created_at.isoformat(),
+                            'site_name': 'Pending'
+                        }
+                elif latest_visit:
+                    status = 'At Site'
+                    if latest_visit.meeting:
+                        current_location = {
+                            'lat': latest_visit.meeting.destination_lat,
+                            'lng': latest_visit.meeting.destination_lng,
+                            'time': latest_visit.check_in_time.isoformat(),
+                            'site_name': latest_visit.meeting.meeting_title
+                        }
+                    else:
+                        current_location = {
+                            'lat': latest_visit.recorded_lat,
+                            'lng': latest_visit.recorded_lng,
+                            'time': latest_visit.check_in_time.isoformat(),
+                            'site_name': latest_visit.site.name
+                        }
                 
             # Allow sending all employees if requested, or just those with activity.
             # We'll send everyone so the frontend list isn't empty, but default to Offline if no activity.
@@ -273,6 +341,7 @@ class AdminLiveOverviewView(generics.ListAPIView):
                 'employee_id': emp.id,
                 'employee_code': emp.employeeId,
                 'employee_name': emp.fullName,
+                'photo': request.build_absolute_uri(emp.profilePhoto) if emp.profilePhoto else None,
                 'role': emp.designation,
                 'travel_mode': emp.travelMode,
                 'status': status,
@@ -300,16 +369,144 @@ from drf_spectacular.utils import extend_schema, OpenApiExample
                 "name": "Logicon Site Visit Report",
                 "schema": [
                     {
-                        "id": "doc_checklist",
+                        "id": "site_operations_checklist",
                         "type": "radio",
-                        "label": "Site Documentation Checklist & Registers",
-                        "options": ["Maintained", "Not Maintained"]
+                        "label": "Site Operations Checklist",
+                        "options": ["Maintained", "Not Maintained", "Partial"],
+                        "requirePhoto": True,
+                        "requireComment": True
                     },
                     {
-                        "id": "attendance",
+                        "id": "attendance_register",
                         "type": "radio",
-                        "label": "Attendance records in ERP application",
-                        "options": ["Up to Date", "Pending"]
+                        "label": "Attendance Register",
+                        "options": ["Up to Date", "Incomplete", "Not Maintained"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "daily_logbooks",
+                        "type": "radio",
+                        "label": "Daily Logbooks",
+                        "options": ["Updated", "Pending Entries", "Not Available"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "logbooks_authorization",
+                        "type": "radio",
+                        "label": "Daily Logbooks & Checklist Authorisation by operations",
+                        "options": ["Yes", "No"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "housekeeping_machineries",
+                        "type": "radio",
+                        "label": "Housekeeping Machineries (Vacuum Cleaner, Scrubber, Jet Machine, etc.) Availability",
+                        "options": ["Yes", "No"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "working_condition",
+                        "type": "radio",
+                        "label": "Working Condition",
+                        "options": ["Good", "Requires Repair", "Not Functional"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "maintenance_description",
+                        "type": "text",
+                        "label": "Under maintenance Description",
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "consumables_tools",
+                        "type": "radio",
+                        "label": "Consumables/Tools",
+                        "options": ["Adequate", "Shortage", "Pending Indent"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "uniform_status",
+                        "type": "radio",
+                        "label": "Uniform Status",
+                        "options": ["Properly Dressed", "Partial", "Not Compliant"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "id_cards",
+                        "type": "radio",
+                        "label": "ID Cards",
+                        "options": ["Issued & Displayed", "Pending", "Not Issued"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "esic_mediclaim",
+                        "type": "radio",
+                        "label": "ESIC & Mediclaim Coverage",
+                        "options": ["Active", "Pending", "Not Available"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "daily_briefing",
+                        "type": "radio",
+                        "label": "Daily Briefing Conducted",
+                        "options": ["Yes", "No"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "night_round",
+                        "type": "radio",
+                        "label": "Night Round Conducted",
+                        "options": ["Yes", "No"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "observations_rounds",
+                        "type": "text",
+                        "label": "Observations from Rounds (if any)",
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "outstanding_dues",
+                        "type": "radio",
+                        "label": "Outstanding Dues (if any) - Add Details in Comment",
+                        "options": ["None", "Yes"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "invoice_submission",
+                        "type": "radio",
+                        "label": "Invoice Submission Status",
+                        "options": ["Submitted", "Pending"],
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "other_observations",
+                        "type": "text",
+                        "label": "Other Observations / Issues",
+                        "requirePhoto": True,
+                        "requireComment": True
+                    },
+                    {
+                        "id": "corrective_actions",
+                        "type": "text",
+                        "label": "Corrective & Preventive Actions Suggested",
+                        "requirePhoto": True,
+                        "requireComment": True
                     }
                 ],
                 "created_at": "2026-06-04T12:00:00Z",
@@ -324,56 +521,114 @@ class SiteVisitFormTemplateView(generics.RetrieveUpdateAPIView):
     Returns or updates the active form template schema.
     """
     serializer_class = SiteVisitFormTemplateSerializer
-    permission_classes = [IsAdminOrManagerWebOrReadOnly]
+    
+    def get_permissions(self):
+        # Allow any authenticated mobile user to submit a form (POST) 
+        # as long as they are NOT trying to maliciously update the 'schema' structure
+        if self.request.method in ['POST', 'PATCH'] and 'schema' not in self.request.data and 'name' not in self.request.data:
+            return [IsAuthenticated()]
+        return [IsAdminOrManagerWebOrReadOnly()]
     
     def get_object(self):
         obj, created = SiteVisitFormTemplate.objects.get_or_create(
             is_active=True, 
             defaults={'name': 'Logicon Site Visit Report'}
         )
+        
+        # Automatically migrate old schemas to ensure new properties are present for mobile apps
+        if obj.schema and isinstance(obj.schema, list):
+            modified = False
+            for field in obj.schema:
+                if 'requirePhoto' not in field:
+                    field['requirePhoto'] = True
+                    modified = True
+                if 'requireComment' not in field:
+                    field['requireComment'] = True
+                    modified = True
+            if modified:
+                obj.save(update_fields=['schema'])
+                
         return obj
+
+    def _handle_form_submission(self, request):
+        visit_log_id = request.data.get('visit_log_id')
+        report_data = request.data.get('report_data', request.data)
+        photo = request.FILES.get('photo') or request.FILES.get('attachment')
+        
+        visit_log = None
+        if visit_log_id:
+            try:
+                visit_log = VisitLog.objects.get(id=visit_log_id, employee=request.user)
+            except VisitLog.DoesNotExist:
+                pass
+        
+        if not visit_log:
+            # Fallback to the most recent VisitLog for the user
+            visit_log = VisitLog.objects.filter(employee=request.user).order_by('-check_in_time').first()
+            
+        if visit_log:
+            # Process dynamic photo fields
+            from django.core.files.storage import default_storage
+            import json
+            
+            report_data_dict = {}
+            report_data_is_str = False
+            if isinstance(report_data, str):
+                try:
+                    report_data_dict = json.loads(report_data)
+                    report_data_is_str = True
+                except:
+                    pass
+            elif isinstance(report_data, dict):
+                report_data_dict = report_data.copy()
+            
+            has_dynamic = False
+            for key in list(request.FILES.keys()):
+                if key.startswith('photo_'):
+                    file_obj = request.FILES.get(key)
+                    path = default_storage.save(f'visit_proofs/{file_obj.name}', file_obj)
+                    url = default_storage.url(path)
+                    if request:
+                        url = request.build_absolute_uri(url)
+                    report_data_dict[key] = url
+                    has_dynamic = True
+                    
+            if has_dynamic:
+                report_data = json.dumps(report_data_dict) if report_data_is_str else report_data_dict
+
+            visit_log.report_data = report_data
+            if photo:
+                visit_log.photo = photo
+            visit_log.save()
+            
+            # If the visit log is linked to a meeting, complete it
+            if visit_log.meeting:
+                visit_log.meeting.status = 'Closed'
+                visit_log.meeting.save()
+                
+            from .models import AuditLog
+            AuditLog.objects.create(
+                event_type='FORM_SUBMIT',
+                description=f"Report form submitted for {visit_log.site.name}",
+                user_id=request.user.id,
+                employee_name=request.user.get_full_name() or request.user.username
+            )
+            return Response({"message": "Form answers and photo saved successfully", "visit_log_id": visit_log.id}, status=200)
+        else:
+            return Response({"error": "No active visit log found to attach answers to."}, status=400)
 
     def post(self, request, *args, **kwargs):
         # The mobile app might be erroneously sending POST requests with form answers to this endpoint
-        # instead of using PATCH to /api/field-tracking/visit-log/<id>/.
         if 'schema' not in request.data and 'name' not in request.data:
-            # This looks like form answers, not a template update.
-            visit_log_id = request.data.get('visit_log_id')
-            report_data = request.data.get('report_data', request.data)
-            
-            visit_log = None
-            if visit_log_id:
-                try:
-                    visit_log = VisitLog.objects.get(id=visit_log_id, employee=request.user)
-                except VisitLog.DoesNotExist:
-                    pass
-            
-            if not visit_log:
-                # Fallback to the most recent VisitLog for the user
-                visit_log = VisitLog.objects.filter(employee=request.user).order_by('-check_in_time').first()
-                
-            if visit_log:
-                visit_log.report_data = report_data
-                visit_log.save()
-                
-                # If the visit log is linked to a meeting, complete it
-                if visit_log.meeting:
-                    visit_log.meeting.status = 'Completed'
-                    visit_log.meeting.save()
-                    
-                from .models import AuditLog
-                AuditLog.objects.create(
-                    event_type='FORM_SUBMIT',
-                    description=f"Report form submitted for {visit_log.site.name}",
-                    user_id=request.user.id,
-                    employee_name=request.user.get_full_name() or request.user.username
-                )
-                return Response({"message": "Form answers saved successfully", "visit_log_id": visit_log.id}, status=200)
-            else:
-                return Response({"error": "No active visit log found to attach answers to."}, status=400)
-
+            return self._handle_form_submission(request)
         # Treat POST as an update (like PUT) to the active template if 'schema' or 'name' is provided
         return self.update(request, *args, **kwargs)
+
+    def patch(self, request, *args, **kwargs):
+        # The mobile app might also send PATCH requests with form answers here
+        if 'schema' not in request.data and 'name' not in request.data:
+            return self._handle_form_submission(request)
+        return super().patch(request, *args, **kwargs)
 
 class AuditLogListView(generics.ListAPIView):
     """
@@ -501,7 +756,10 @@ class AdHocMeetingListCreateView(generics.ListCreateAPIView):
         # Status Filter
         status_param = self.request.query_params.get('status', None)
         if status_param:
-            qs = qs.filter(status=status_param)
+            if status_param.lower() in ['completed', 'closed']:
+                qs = qs.filter(status__in=['Completed', 'Closed'])
+            else:
+                qs = qs.filter(status=status_param)
             
         # Search Filter (client name or location)
         search_param = self.request.query_params.get('search', None)
@@ -515,11 +773,27 @@ class AdHocMeetingListCreateView(generics.ListCreateAPIView):
         return qs
     
     def perform_create(self, serializer):
-        meeting = serializer.save(employee=self.request.user)
+        from django.utils import timezone
+        # Force the meeting date to today to prevent formatting bugs from the mobile app (YYYY-DD-MM vs YYYY-MM-DD)
+        # since Ad-Hoc meetings are spontaneous and meant to occur today.
+        meeting = serializer.save(employee=self.request.user, date=timezone.now().date())
+        
+        # Calculate distance and estimated fuel cost
+        if meeting.current_lat and meeting.current_lng and meeting.destination_lat and meeting.destination_lng:
+            from .utils import calculate_haversine_distance
+            dist = calculate_haversine_distance(
+                float(meeting.current_lat), float(meeting.current_lng),
+                float(meeting.destination_lat), float(meeting.destination_lng)
+            )
+            meeting.distance_km = round(dist / 1000.0, 2) # convert meters to km
+            # Assume ₹8 per km for fuel reimbursement (standard rate)
+            meeting.fuel_cost = round(meeting.distance_km * 8.0, 2)
+            meeting.save()
+
         from .models import AuditLog
         AuditLog.objects.create(
             event_type='OTHER',
-            description=f"Ad-Hoc Meeting created: {meeting.meeting_title} with {meeting.client_name}",
+            description=f"Ad-Hoc Meeting created: {meeting.meeting_title} with {meeting.client_name} ({meeting.distance_km}km)",
             user_id=self.request.user.id,
             employee_name=self.request.user.get_full_name() or self.request.user.username
         )
@@ -560,7 +834,7 @@ def get_employee_stats(user, month=None, year=None):
     # Productivity
     routes = DailyRoute.objects.filter(employee=user, date__gte=start_date, date__lte=end_date)
     total_stops = RouteStop.objects.filter(route__in=routes).count()
-    completed_stops = RouteStop.objects.filter(route__in=routes, status='completed').count()
+    completed_stops = RouteStop.objects.filter(route__in=routes, status__in=['completed', 'closed']).count()
     
     productivity = 0
     if total_stops > 0:
@@ -645,7 +919,14 @@ class LiveEmployeeDetailsView(APIView):
             emp = Employee.objects.get(id=employee_id)
             user = User.objects.get(email=emp.email)
             
-            today = timezone.now().date()
+            date_str = request.query_params.get('date', None)
+            if date_str:
+                try:
+                    today = timezone.datetime.strptime(date_str, '%Y-%m-%d').date()
+                except ValueError:
+                    return Response({'error': 'Invalid date format. Use YYYY-MM-DD'}, status=400)
+            else:
+                today = timezone.now().date()
             
             # Get today's route and stops
             route = DailyRoute.objects.filter(employee=user, date=today).first()
@@ -653,22 +934,26 @@ class LiveEmployeeDetailsView(APIView):
             if route:
                 stops = list(route.stops.values('site__name', 'site__latitude', 'site__longitude', 'status', 'expected_time'))
                 
-            # Get today's visits
+            # Generate unified timeline
+            timeline = []
+            
             visits = VisitLog.objects.filter(employee=user, check_in_time__date=today).order_by('-check_in_time')
-            visits_data = []
-            for v in visits:
-                visits_data.append({
-                    'id': v.id,
-                    'site_name': v.site.name,
-                    'latitude': v.recorded_lat,
-                    'longitude': v.recorded_lng,
-                    'check_in_time': v.check_in_time,
-                    'is_verified': v.is_verified,
-                    'report_data': v.report_data,
+            for vl in visits:
+                if vl.meeting:
+                    continue
+                timeline.append({
+                    'type': 'Visit',
+                    'id': f"visit_{vl.id}",
+                    'site_name': vl.site.name,
+                    'lat': vl.recorded_lat,
+                    'lng': vl.recorded_lng,
+                    'time': vl.check_in_time.isoformat(),
+                    'status': 'Completed',
+                    'report_data': vl.report_data,
+                    'attachment_url': request.build_absolute_uri(vl.photo.url) if vl.photo else None
                 })
                 
-            # Get today's Ad-Hoc Meetings
-            meetings = AdHocMeeting.objects.filter(employee=user, date=today).order_by('-time')
+            meetings = AdHocMeeting.objects.filter(employee=user, date=today).order_by('-created_at')
             meetings_data = []
             for m in meetings:
                 meetings_data.append({
@@ -685,24 +970,73 @@ class LiveEmployeeDetailsView(APIView):
                     'end_time': m.end_time
                 })
                 
+                meeting_photo = m.photo if m.photo else None
+                meeting_report = None
+                linked_visit = m.visit_logs.first()
+                if linked_visit:
+                    if not meeting_photo and linked_visit.photo:
+                        meeting_photo = linked_visit.photo
+                    meeting_report = linked_visit.report_data
+                    
+                timeline.append({
+                    'type': 'Meeting',
+                    'id': f"meeting_{m.id}",
+                    'site_name': m.meeting_title,
+                    'client_name': m.client_name,
+                    'lat': m.destination_lat,
+                    'lng': m.destination_lng,
+                    'time': m.created_at.isoformat(),
+                    'status': m.status,
+                    'distance_km': m.distance_km,
+                    'fuel_cost': m.fuel_cost,
+                    'fuel_approved': m.fuel_approved,
+                    'end_time': m.end_time.isoformat() if m.end_time else None,
+                    'report_data': meeting_report,
+                    'attachment_url': request.build_absolute_uri(meeting_photo.url) if meeting_photo else None
+                })
+                
+            timeline.sort(key=lambda x: x['time'])
+                
             # Get active status logic and current location
-            status = 'Idle'
+            status = 'Not Started'
             current_location = None
             
-            latest_visit_time = visits.first().check_in_time if visits.exists() else None
-            latest_meeting_time = meetings.first().created_at if meetings.exists() else None
-            
-            # Determine which is more recent
-            if latest_visit_time and (not latest_meeting_time or latest_visit_time > latest_meeting_time):
-                status = 'At Site'
-                latest = visits.first()
-                current_location = {'lat': latest.recorded_lat, 'lng': latest.recorded_lng}
-            elif latest_meeting_time and (not latest_visit_time or latest_meeting_time > latest_visit_time):
-                status = 'Traveling'
-                latest = meetings.first()
-                current_location = {'lat': latest.current_lat, 'lng': latest.current_lng}
-            elif stops and any(s['status'] == 'in_progress' for s in stops):
-                status = 'Traveling'
+            # Find any actively running meeting
+            active_meeting = None
+            for m in meetings:
+                if m.status == 'In Progress':
+                    active_meeting = m
+                    break
+                    
+            if active_meeting:
+                # Flow: start meeting -> Traveling -> verify photo (visit log created) -> At Site
+                linked_visit = active_meeting.visit_logs.first()
+                if linked_visit:
+                    status = 'At Site'
+                    current_location = {'lat': active_meeting.destination_lat, 'lng': active_meeting.destination_lng}
+                else:
+                    status = 'Traveling'
+                    current_location = {'lat': active_meeting.current_lat, 'lng': active_meeting.current_lng}
+            else:
+                # No active meeting. Let's look at the most recent completed or upcoming activities.
+                latest_meeting = meetings.first()
+                latest_visit = visits.first()
+                
+                if latest_meeting:
+                    if latest_meeting.status in ['Completed', 'Closed']:
+                        status = latest_meeting.status # or Completed
+                        current_location = {'lat': latest_meeting.destination_lat, 'lng': latest_meeting.destination_lng}
+                    elif latest_meeting.status == 'Upcoming':
+                        # They might be waiting for their next meeting
+                        status = 'Not Started'
+                        current_location = {'lat': latest_meeting.current_lat, 'lng': latest_meeting.current_lng}
+                elif latest_visit:
+                    status = 'At Site'
+                    current_location = {'lat': latest_visit.recorded_lat, 'lng': latest_visit.recorded_lng}
+                
+                # Check for active routes
+                if stops and any(s['status'] == 'in_progress' for s in stops):
+                    status = 'Traveling'
 
             return Response({
                 'employee_id': emp.employeeId,
@@ -710,7 +1044,7 @@ class LiveEmployeeDetailsView(APIView):
                 'status': status,
                 'current_location': current_location,
                 'route_stops': stops,
-                'visit_logs': visits_data,
+                'timeline': timeline,
                 'meetings': meetings_data
             })
         except (Employee.DoesNotExist, User.DoesNotExist):
@@ -745,7 +1079,7 @@ class ClientMeetingAnalyticsView(APIView):
             )
         
         total_created = meetings.count()
-        total_attended = meetings.filter(status='Completed').count()
+        total_attended = meetings.filter(status__in=['Completed', 'Closed']).count()
         
         # Get unique employees involved
         employee_ids = meetings.values_list('employee_id', flat=True).distinct()
@@ -781,7 +1115,7 @@ class MobileDashboardAPIView(APIView):
         visits = VisitLog.objects.filter(employee=user, check_in_time__date=today)
         
         total_meetings = meetings.count() + visits.count()
-        completed_meetings = meetings.filter(status='Completed').count() + visits.count() # All visits are considered completed
+        completed_meetings = meetings.filter(status__in=['Completed', 'Closed']).count() + visits.count() # All visits are considered completed
         pending_meetings = meetings.filter(status__in=['Upcoming', 'In Progress']).count()
         
         productivity_percentage = 0
@@ -812,7 +1146,7 @@ class MobileDashboardAPIView(APIView):
                 'meeting_title': "Site Visit",
                 'time': timezone.localtime(v.check_in_time).strftime('%I:%M %p'),
                 'location_name': "At Site",
-                'status': 'Completed'
+                'status': 'Closed'
             })
             
         for m in meetings:
@@ -965,6 +1299,7 @@ class EndMeetingAPIView(APIView):
             
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
+        photo = request.FILES.get('photo')
         
         if lat is None or lng is None:
             return Response({"error": "latitude and longitude are required"}, status=400)
@@ -973,6 +1308,10 @@ class EndMeetingAPIView(APIView):
         meeting.end_time = timezone.now()
         meeting.end_lat = lat
         meeting.end_lng = lng
+        
+        if photo:
+            meeting.photo = photo
+            
         meeting.save()
         
         from .models import AuditLog

@@ -1,3 +1,4 @@
+import { API_ROOT } from "@/config";
 import { useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -342,7 +343,7 @@ export function DistributorLinkageTab({
   };
 
   const handleSave = async () => {
-    const BASE_CRM = `${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/crm`;
+    const BASE_CRM = `${API_ROOT}/api/crm`;
     if (modalMode === "create") {
       const newItem: DistributorLinkExtended = {
         ...formData,
@@ -407,7 +408,7 @@ export function DistributorLinkageTab({
   };
 
   const handleDelete = async (item: DistributorLinkExtended) => {
-    const BASE_CRM = `${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/crm`;
+    const BASE_CRM = `${API_ROOT}/api/crm`;
     if (!confirm(`Are you sure you want to delete this distributor link?`)) return;
     try {
       const res = await fetch(`${BASE_CRM}/distributor-links/${item.id}/`, { method: 'DELETE' });

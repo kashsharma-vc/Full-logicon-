@@ -1,3 +1,4 @@
+import { API_ROOT } from "@/config";
 import { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
@@ -374,7 +375,7 @@ export function MasterSetupTab() {
       reportingManager: "",
       employmentType: "Full-time",
       workMode: "Office",
-      joiningDate: "",
+      joiningDate: new Date().toISOString().split("T")[0],
       trackingEnabled: false,
       attendanceRequired: true,
       taskAssignmentAllowed: true,
@@ -392,7 +393,16 @@ export function MasterSetupTab() {
     setIsModalOpen(true);
   };
 
+  const isAdminOrSystemAdmin = (employee: Employee) => {
+    const roleName = getRoleName(employee.roleId)?.toLowerCase() || "";
+    return roleName === 'admin' || roleName === 'system admin';
+  };
+
   const handleEmployeeEdit = (employee: Employee) => {
+    if (isAdminOrSystemAdmin(employee)) {
+      alert("You do not have permission to modify an Admin or System Admin.");
+      return;
+    }
     setSelectedEmployee(employee);
     setEmployeeForm(employee);
     setModalMode("edit");
@@ -400,9 +410,13 @@ export function MasterSetupTab() {
   };
 
   const handleEmployeeDelete = async (employee: Employee) => {
+    if (isAdminOrSystemAdmin(employee)) {
+      alert("You do not have permission to delete an Admin or System Admin.");
+      return;
+    }
     if (confirm(`Are you sure you want to delete ${employee.fullName}?`)) {
       try {
-        const response = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/employees/${employee.id}/`, {
+        const response = await fetch(`${API_ROOT}/api/employees/${employee.id}/`, {
           method: 'DELETE'
         });
         if (response.ok) {
@@ -426,10 +440,15 @@ export function MasterSetupTab() {
 
     if (!payload.designation) payload.designation = "Employee";
     if (!payload.password) payload.password = "lovableops123";
+    
+    if (!payload.joiningDate) {
+      alert("Please provide a valid Joining Date.");
+      return;
+    }
 
     if (modalMode === "create") {
       try {
-        const response = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/employees/`, {
+        const response = await fetch(`${API_ROOT}/api/employees/`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -450,7 +469,7 @@ export function MasterSetupTab() {
       }
     } else if (modalMode === "edit" && selectedEmployee) {
       try {
-        const response = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/employees/${selectedEmployee.id}/`, {
+        const response = await fetch(`${API_ROOT}/api/employees/${selectedEmployee.id}/`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -529,7 +548,15 @@ export function MasterSetupTab() {
     setIsModalOpen(true);
   };
 
+  const isAdminRole = (role: Role) => {
+    return role.roleCode === 'ADMIN' || role.roleName.toLowerCase() === 'admin' || role.roleName.toLowerCase() === 'system admin';
+  };
+
   const handleRoleEdit = (role: Role) => {
+    if (isAdminRole(role)) {
+      alert("You do not have permission to modify an Admin role.");
+      return;
+    }
     setSelectedRole(role);
     setRoleForm(role);
     setModalMode("edit");
@@ -537,6 +564,10 @@ export function MasterSetupTab() {
   };
 
   const handleRoleDelete = async (role: Role) => {
+    if (isAdminRole(role)) {
+      alert("You do not have permission to delete an Admin role.");
+      return;
+    }
     // Check if role is assigned to any employee
     const assignedEmployees = employees.filter(emp => emp.roleId === role.id);
     
@@ -547,7 +578,7 @@ export function MasterSetupTab() {
     
     if (confirm(`Are you sure you want to delete ${role.roleName}?`)) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/roles/${role.id}/`, { method: 'DELETE' });
+        const res = await fetch(`${API_ROOT}/api/roles/${role.id}/`, { method: 'DELETE' });
         if (res.ok) setRoles((prev) => prev.filter((r) => r.id !== role.id));
         else alert("Failed to delete role.");
       } catch { alert("Network error."); }
@@ -560,7 +591,7 @@ export function MasterSetupTab() {
 
     if (modalMode === "create") {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/roles/`, {
+        const res = await fetch(`${API_ROOT}/api/roles/`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         });
         if (res.ok) { const saved = await res.json(); setRoles((prev) => [...prev, saved]); setIsModalOpen(false); }
@@ -568,7 +599,7 @@ export function MasterSetupTab() {
       } catch { alert("Network error."); }
     } else if (modalMode === "edit" && selectedRole) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/roles/${selectedRole.id}/`, {
+        const res = await fetch(`${API_ROOT}/api/roles/${selectedRole.id}/`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         });
         if (res.ok) { const updated = await res.json(); setRoles((prev) => prev.map((r) => r.id === selectedRole.id ? updated : r)); setIsModalOpen(false); }
@@ -647,7 +678,7 @@ export function MasterSetupTab() {
   const handlePermissionDelete = async (permission: RolePermission) => {
     if (confirm(`Are you sure you want to delete this permission?`)) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/role-permissions/${permission.id}/`, { method: 'DELETE' });
+        const res = await fetch(`${API_ROOT}/api/role-permissions/${permission.id}/`, { method: 'DELETE' });
         if (res.ok) {
           setRolePermissions((prev) => prev.filter((p) => p.id !== permission.id));
         } else {
@@ -667,7 +698,7 @@ export function MasterSetupTab() {
         roleName: selectedRole?.roleName || "",
       };
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/role-permissions/`, {
+        const res = await fetch(`${API_ROOT}/api/role-permissions/`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -685,7 +716,7 @@ export function MasterSetupTab() {
       }
     } else if (modalMode === "edit" && selectedPermission) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/role-permissions/${selectedPermission.id}/`, {
+        const res = await fetch(`${API_ROOT}/api/role-permissions/${selectedPermission.id}/`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(permissionForm),
@@ -778,7 +809,7 @@ export function MasterSetupTab() {
   const handleReportingDelete = async (reporting: ReportingManager) => {
     if (confirm(`Are you sure you want to delete this mapping?`)) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/reporting-managers/${reporting.id}/`, { method: 'DELETE' });
+        const res = await fetch(`${API_ROOT}/api/reporting-managers/${reporting.id}/`, { method: 'DELETE' });
         if (res.ok) {
           setReportingManagers((prev) => prev.filter((r) => r.id !== reporting.id));
         } else {
@@ -880,7 +911,7 @@ export function MasterSetupTab() {
           visibilityScope: mapping.visibilityScope,
           overrideAccess: mapping.overrideAccess,
         };
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/reporting-managers/`, {
+        const res = await fetch(`${API_ROOT}/api/reporting-managers/`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -897,7 +928,7 @@ export function MasterSetupTab() {
       setEmployees(prev => prev.map(emp => {
         const mapping = employeeMappings.find(m => m.employeeId === emp.id);
         if (mapping) {
-          fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/employees/${emp.id}/`, {
+          fetch(`${API_ROOT}/api/employees/${emp.id}/`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ reportingManager: manager.fullName })
@@ -923,7 +954,7 @@ export function MasterSetupTab() {
   const handleReportingSave = async () => {
     if (modalMode === "edit" && selectedReporting) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/reporting-managers/${selectedReporting.id}/`, {
+        const res = await fetch(`${API_ROOT}/api/reporting-managers/${selectedReporting.id}/`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(reportingForm),
@@ -1054,7 +1085,7 @@ export function MasterSetupTab() {
     }
     if (confirm(`Are you sure you want to delete ${dept.departmentName}?`)) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/departments/${dept.id}/`, { method: 'DELETE' });
+        const res = await fetch(`${API_ROOT}/api/departments/${dept.id}/`, { method: 'DELETE' });
         if (res.ok) setDepartments((prev) => prev.filter((d) => d.id !== dept.id));
         else alert("Failed to delete department.");
       } catch { alert("Network error."); }
@@ -1079,7 +1110,7 @@ export function MasterSetupTab() {
     };
 
     try {
-      const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/departments/`, {
+      const res = await fetch(`${API_ROOT}/api/departments/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -1130,7 +1161,7 @@ export function MasterSetupTab() {
     };
 
     try {
-      const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/employees/`, {
+      const res = await fetch(`${API_ROOT}/api/employees/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -1159,7 +1190,7 @@ export function MasterSetupTab() {
   const handleDepartmentWizardComplete = async () => {
     if (createdDepartmentId && departmentForm.departmentHeadId) {
       try {
-        await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/departments/${createdDepartmentId}/`, {
+        await fetch(`${API_ROOT}/api/departments/${createdDepartmentId}/`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ departmentHeadId: departmentForm.departmentHeadId }),
@@ -1174,7 +1205,7 @@ export function MasterSetupTab() {
   const handleDepartmentSave = async () => {
     if (modalMode === "edit" && selectedDepartment) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/departments/${selectedDepartment.id}/`, {
+        const res = await fetch(`${API_ROOT}/api/departments/${selectedDepartment.id}/`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(departmentForm),
         });
         if (res.ok) { const updated = await res.json(); setDepartments((prev) => prev.map((d) => d.id === selectedDepartment.id ? updated : d)); setIsModalOpen(false); }
@@ -1269,7 +1300,7 @@ export function MasterSetupTab() {
 
     if (modalMode === "create") {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/status-masters/`, {
+        const res = await fetch(`${API_ROOT}/api/status-masters/`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(statusForm),
         });
         if (res.ok) { const saved = await res.json(); setStatusMaster((prev) => [...prev, saved]); setIsModalOpen(false); }
@@ -1277,7 +1308,7 @@ export function MasterSetupTab() {
       } catch { alert("Network error."); }
     } else if (modalMode === "edit" && selectedStatus) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/status-masters/${selectedStatus.id}/`, {
+        const res = await fetch(`${API_ROOT}/api/status-masters/${selectedStatus.id}/`, {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(statusForm),
         });
         if (res.ok) { const updated = await res.json(); setStatusMaster((prev) => prev.map((s) => s.id === selectedStatus.id ? updated : s)); setIsModalOpen(false); }
@@ -1430,7 +1461,7 @@ export function MasterSetupTab() {
   const handleDistributorDelete = async (distributor: Distributor) => {
     if (confirm(`Are you sure you want to delete ${distributor.firmName}?`)) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/crm/distributors/${distributor.id}/`, { method: 'DELETE' });
+        const res = await fetch(`${API_ROOT}/api/crm/distributors/${distributor.id}/`, { method: 'DELETE' });
         if (res.ok) {
           setDistributors((prev) => prev.filter((d) => d.id !== distributor.id));
         } else {
@@ -1445,7 +1476,7 @@ export function MasterSetupTab() {
   const handleDistributorSave = async () => {
     if (modalMode === "create") {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/crm/distributors/`, {
+        const res = await fetch(`${API_ROOT}/api/crm/distributors/`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(distributorForm),
@@ -1463,7 +1494,7 @@ export function MasterSetupTab() {
       }
     } else if (modalMode === "edit" && selectedDistributor) {
       try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/crm/distributors/${selectedDistributor.id}/`, {
+        const res = await fetch(`${API_ROOT}/api/crm/distributors/${selectedDistributor.id}/`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(distributorForm),
@@ -1589,11 +1620,13 @@ export function MasterSetupTab() {
             </div>
             
             <DataTable
-              data={employees}
+              data={employees.filter(emp => !isAdminOrSystemAdmin(emp))}
               columns={employeeColumns}
               onView={handleEmployeeView}
               onEdit={handleEmployeeEdit}
               onDelete={handleEmployeeDeleteWithCheck}
+              canEdit={(row) => !isAdminOrSystemAdmin(row)}
+              canDelete={(row) => !isAdminOrSystemAdmin(row)}
               searchPlaceholder="Search employees..."
             />
           </>
@@ -1617,11 +1650,13 @@ export function MasterSetupTab() {
             </div>
             
             <DataTable
-              data={roles}
+              data={roles.filter(role => !isAdminRole(role))}
               columns={roleColumns}
               onView={handleRoleView}
               onEdit={handleRoleEdit}
               onDelete={handleRoleDelete}
+              canEdit={(row) => !isAdminRole(row)}
+              canDelete={(row) => !isAdminRole(row)}
               searchPlaceholder="Search roles..."
             />
           </>
@@ -1903,7 +1938,7 @@ export function MasterSetupTab() {
                     // Go back - remove the created department
                     if (createdDepartmentId) {
                       try {
-                        await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/departments/${createdDepartmentId}/`, { method: 'DELETE' });
+                        await fetch(`${API_ROOT}/api/departments/${createdDepartmentId}/`, { method: 'DELETE' });
                       } catch {}
                       setDepartments(prev => prev.filter(d => d.id !== createdDepartmentId));
                       setCreatedDepartmentId("");
@@ -1919,7 +1954,7 @@ export function MasterSetupTab() {
                   // Cancel - clean up if department was created
                   if (createdDepartmentId) {
                     try {
-                      await fetch(`${import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`}/api/departments/${createdDepartmentId}/`, { method: 'DELETE' });
+                      await fetch(`${API_ROOT}/api/departments/${createdDepartmentId}/`, { method: 'DELETE' });
                     } catch {}
                     setDepartments(prev => prev.filter(d => d.id !== createdDepartmentId));
                   }
@@ -2059,7 +2094,7 @@ export function MasterSetupTab() {
                 <div className="space-y-2">
                   <Label>Role *</Label>
                   <Select
-                    value={employeeForm.roleId || ""}
+                    value={employeeForm.roleId || undefined}
                     onValueChange={(value) => setEmployeeForm({ ...employeeForm, roleId: value })}
                   >
                     <SelectTrigger>
@@ -2067,7 +2102,9 @@ export function MasterSetupTab() {
                     </SelectTrigger>
                     <SelectContent>
                       {activeRoles.length > 0 ? (
-                        activeRoles.map((role) => (
+                        activeRoles
+                          .filter(role => role.roleCode !== 'ADMIN' && role.roleName?.toLowerCase() !== 'admin' && role.roleName?.toLowerCase() !== 'system admin')
+                          .map((role) => (
                           <SelectItem key={role.id} value={role.id}>
                             {role.roleName}
                           </SelectItem>
@@ -2086,7 +2123,7 @@ export function MasterSetupTab() {
                 <div className="space-y-2">
                   <Label>Department *</Label>
                   <Select
-                    value={employeeForm.departmentId || ""}
+                    value={employeeForm.departmentId || undefined}
                     onValueChange={(value) => setEmployeeForm({ ...employeeForm, departmentId: value })}
                   >
                     <SelectTrigger>
@@ -2121,7 +2158,7 @@ export function MasterSetupTab() {
                 <div className="space-y-2">
                   <Label>Reporting Manager</Label>
                   <Select
-                    value={employeeForm.reportingManager || ""}
+                    value={employeeForm.reportingManager || undefined}
                     onValueChange={(value) => setEmployeeForm({ ...employeeForm, reportingManager: value })}
                   >
                     <SelectTrigger>
@@ -2252,7 +2289,7 @@ export function MasterSetupTab() {
                 <div className="space-y-2">
                   <Label>Employee Status</Label>
                   <Select
-                    value={employeeForm.statusId || ""}
+                    value={employeeForm.statusId || undefined}
                     onValueChange={(value) => setEmployeeForm({ ...employeeForm, statusId: value })}
                   >
                     <SelectTrigger>
@@ -2374,7 +2411,7 @@ export function MasterSetupTab() {
             <div className="space-y-2">
               <Label>Default Dashboard</Label>
               <Select
-                value={roleForm.defaultDashboard || ""}
+                value={roleForm.defaultDashboard || undefined}
                 onValueChange={(value) => setRoleForm({ ...roleForm, defaultDashboard: value })}
               >
                 <SelectTrigger>

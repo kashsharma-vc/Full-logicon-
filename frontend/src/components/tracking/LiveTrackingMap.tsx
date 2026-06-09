@@ -3,8 +3,12 @@ import { GoogleMap, useJsApiLoader, Marker, Polyline, DirectionsRenderer } from 
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Navigation, Clock, MapPin, User, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Navigation, Clock, MapPin, User, CheckCircle2, AlertCircle, Calendar } from 'lucide-react';
 import { apiClient } from '@/services/api';
+import { format } from 'date-fns';
+import { Input } from "@/components/ui/input";
+import { GlassModal } from "@/components/ui/GlassModal";
+import { Button } from "@/components/ui/button";
 
 class MapErrorBoundary extends React.Component<any, { hasError: boolean }> {
   constructor(props: any) {
@@ -43,6 +47,8 @@ export function LiveTrackingMap() {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("none");
   const [trackingData, setTrackingData] = useState<any>(null);
   const [viewMode, setViewMode] = useState<string>("today"); // 'today' | 'current'
+  const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
+  const [selectedMeeting, setSelectedMeeting] = useState<any>(null);
 
   const [directionsResponse, setDirectionsResponse] = useState<google.maps.DirectionsResult | null>(null);
 
@@ -53,7 +59,7 @@ export function LiveTrackingMap() {
     isInitialLoad.current = true;
     lastDirectionsQuery.current = '';
     setDirectionsResponse(null);
-  }, [selectedEmployeeId, viewMode]);
+  }, [selectedEmployeeId, viewMode, selectedDate]);
 
   // Fetch employees list
   useEffect(() => {
@@ -71,12 +77,13 @@ export function LiveTrackingMap() {
   const fetchLiveTrackingData = useCallback(async () => {
     if (!selectedEmployeeId || selectedEmployeeId === "none") {
       try {
-        const response = await apiClient.get('/field-tracking/admin/live/');
-        setTrackingData({ all_employees: response });
+        const response = await apiClient.get(`/field-tracking/admin/live/?date=${selectedDate}`);
+        const data = Array.isArray(response) ? response : [];
+        setTrackingData({ all_employees: data });
         if (map && window.google) {
           const bounds = new window.google.maps.LatLngBounds();
           let hasPoints = false;
-          response.forEach((emp: any) => {
+          data.forEach((emp: any) => {
             if (emp.current_location) {
               bounds.extend(new window.google.maps.LatLng(Number(emp.current_location.lat), Number(emp.current_location.lng)));
               hasPoints = true;
@@ -92,23 +99,24 @@ export function LiveTrackingMap() {
       return;
     }
     try {
-      const response = await apiClient.get(`/field-tracking/admin/live/${selectedEmployeeId}/`);
-      setTrackingData(response);
+      const response = await apiClient.get(`/field-tracking/admin/live/${selectedEmployeeId}/?date=${selectedDate}`);
+      const data = response || {};
+      setTrackingData(data);
 
       // Calculate directions to current meeting
       if (window.google) {
-        const inProgress = response.meetings?.find((m: any) => m.status === 'In Progress');
-        const upcoming = response.meetings?.find((m: any) => m.status === 'Upcoming');
+        const inProgress = data.meetings?.find((m: any) => m.status === 'In Progress');
+        const upcoming = data.meetings?.find((m: any) => m.status === 'Upcoming');
         const activeMeeting = inProgress || upcoming;
 
-        if (response.current_location && activeMeeting && activeMeeting.destination_lat) {
-          const queryKey = `${response.current_location.lat},${response.current_location.lng}-${activeMeeting.destination_lat},${activeMeeting.destination_lng}`;
+        if (data.current_location && activeMeeting && activeMeeting.destination_lat) {
+          const queryKey = `${data.current_location.lat},${data.current_location.lng}-${activeMeeting.destination_lat},${activeMeeting.destination_lng}`;
           if (lastDirectionsQuery.current !== queryKey) {
             lastDirectionsQuery.current = queryKey;
             const directionsService = new window.google.maps.DirectionsService();
             directionsService.route(
               {
-                origin: { lat: Number(response.current_location.lat), lng: Number(response.current_location.lng) },
+                origin: { lat: Number(data.current_location.lat), lng: Number(data.current_location.lng) },
                 destination: { lat: Number(activeMeeting.destination_lat), lng: Number(activeMeeting.destination_lng) },
                 travelMode: window.google.maps.TravelMode.DRIVING,
               },
@@ -132,19 +140,19 @@ export function LiveTrackingMap() {
         const bounds = new window.google.maps.LatLngBounds();
         let hasPoints = false;
 
-        if (response.current_location) {
-          bounds.extend(new window.google.maps.LatLng(response.current_location.lat, response.current_location.lng));
+        if (data.current_location) {
+          bounds.extend(new window.google.maps.LatLng(data.current_location.lat, data.current_location.lng));
           hasPoints = true;
         }
 
         if (viewMode === 'today') {
-          response.meetings?.forEach((m: any) => {
+          data.meetings?.forEach((m: any) => {
             if (m.destination_lat && m.destination_lng) {
               bounds.extend(new window.google.maps.LatLng(Number(m.destination_lat), Number(m.destination_lng)));
               hasPoints = true;
             }
           });
-          response.visit_logs?.forEach((v: any) => {
+          data.visit_logs?.forEach((v: any) => {
             if (v.latitude && v.longitude) {
               bounds.extend(new window.google.maps.LatLng(Number(v.latitude), Number(v.longitude)));
               hasPoints = true;
@@ -160,7 +168,7 @@ export function LiveTrackingMap() {
     } catch (e) {
       console.error("Failed to fetch live tracking data", e);
     }
-  }, [selectedEmployeeId, map, viewMode, directionsResponse]);
+  }, [selectedEmployeeId, map, viewMode, directionsResponse, selectedDate]);
 
   useEffect(() => {
     fetchLiveTrackingData();
@@ -198,7 +206,7 @@ export function LiveTrackingMap() {
   }
 
   const getMarkerIcon = (statusStr: string) => {
-    if (statusStr === 'Completed') return 'http://maps.google.com/mapfiles/ms/icons/green-dot.png';
+    if (statusStr === 'Completed' || statusStr === 'Closed') return 'http://maps.google.com/mapfiles/ms/icons/green-dot.png';
     if (statusStr === 'In Progress') return 'http://maps.google.com/mapfiles/ms/icons/orange-dot.png';
     if (statusStr === 'Delayed') return 'http://maps.google.com/mapfiles/ms/icons/yellow-dot.png';
     return 'http://maps.google.com/mapfiles/ms/icons/red-dot.png';
@@ -223,7 +231,9 @@ export function LiveTrackingMap() {
   }
 
   return (
-    <div className="relative w-full h-[600px] md:h-[700px] rounded-xl overflow-hidden shadow-xl border border-border">
+    <div className="flex flex-col gap-6 w-full">
+      {/* Map Section */}
+      <div className="relative w-full rounded-xl overflow-hidden shadow-xl border border-border h-[400px] md:h-[450px] shrink-0">
       {isLoaded ? (
         <MapErrorBoundary>
           <GoogleMap
@@ -314,10 +324,11 @@ export function LiveTrackingMap() {
           <p>Loading Map...</p>
         </div>
       )}
+      </div>
 
-      {/* Dashboard Overlay */}
-      <div className="absolute bottom-4 left-4 right-4 md:left-auto md:right-8 md:top-8 md:bottom-auto md:w-80 z-[10] max-h-[90%] overflow-y-auto">
-        <Card className="glass-card shadow-2xl border border-white/20 dark:border-white/10 backdrop-blur-md">
+      {/* Bottom Panel Dashboard */}
+      <div className="w-full flex flex-col gap-4 overflow-y-auto max-h-[400px] pr-2">
+        <Card className="shadow-lg border border-border">
           <CardContent className="p-5 space-y-4">
             <div className="flex justify-between items-center mb-2">
               <h3 className="font-bold text-lg flex items-center gap-2">
@@ -329,6 +340,18 @@ export function LiveTrackingMap() {
                   {status}
                 </Badge>
               )}
+            </div>
+
+            <div className="mb-4">
+              <p className="text-xs text-muted-foreground mb-1 flex items-center gap-1">
+                <Calendar className="w-3 h-3" /> Select Date
+              </p>
+              <Input 
+                type="date" 
+                value={selectedDate} 
+                onChange={(e) => setSelectedDate(e.target.value)} 
+                className="w-full"
+              />
             </div>
 
             <div className="mb-4">
@@ -378,7 +401,7 @@ export function LiveTrackingMap() {
                     <p className="text-xs text-muted-foreground flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3" /> Completed
                     </p>
-                    <p className="font-semibold text-lg">{trackingData.meetings?.filter((m: any) => m.status === 'Completed').length || 0}</p>
+                    <p className="font-semibold text-lg">{trackingData.meetings?.filter((m: any) => m.status === 'Completed' || m.status === 'Closed').length || 0}</p>
                   </div>
                 </div>
 
@@ -386,7 +409,7 @@ export function LiveTrackingMap() {
                   {meetings.map((m: any) => {
                     let colorClass = "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400";
                     let icon = <MapPin className="w-4 h-4" />;
-                    if (m.status === 'Completed') {
+                    if (m.status === 'Completed' || m.status === 'Closed') {
                       colorClass = "bg-green-500/10 border-green-500/30 text-green-600 dark:text-green-400";
                       icon = <CheckCircle2 className="w-4 h-4" />;
                     } else if (m.status === 'In Progress') {
@@ -397,7 +420,11 @@ export function LiveTrackingMap() {
                     }
 
                     return (
-                      <div key={m.id} className="pt-3 border-t border-border animate-in slide-in-from-bottom-4">
+                      <div 
+                        key={m.id} 
+                        className="pt-3 border-t border-border animate-in slide-in-from-bottom-4 cursor-pointer hover:opacity-80 transition-opacity"
+                        onClick={() => setSelectedMeeting(m)}
+                      >
                         <div className={`p-3 rounded-lg border text-center ${colorClass}`}>
                           <p className="text-sm font-semibold mb-1 flex items-center justify-center gap-1">
                             {icon} {m.meeting_title} ({m.status})
@@ -413,6 +440,52 @@ export function LiveTrackingMap() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Meeting Detail Modal */}
+      {selectedMeeting && (
+        <GlassModal
+          isOpen={!!selectedMeeting}
+          onClose={() => setSelectedMeeting(null)}
+          title="Meeting Overview"
+          subtitle={selectedMeeting.meeting_title}
+          size="md"
+          footerContent={
+            <Button onClick={() => setSelectedMeeting(null)} className="w-full">
+              Close
+            </Button>
+          }
+        >
+          <div className="space-y-4 p-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">Meeting Name</p>
+                <p className="text-sm font-medium">{selectedMeeting.meeting_title}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">Client Name</p>
+                <p className="text-sm font-medium">{selectedMeeting.client_name}</p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">Status</p>
+                <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
+                  {selectedMeeting.status}
+                </Badge>
+              </div>
+            </div>
+            
+            {selectedMeeting.attachment_url && (
+              <div className="pt-4 border-t border-border">
+                <p className="text-xs text-muted-foreground mb-2">Photo Verification</p>
+                <img 
+                  src={selectedMeeting.attachment_url} 
+                  alt="Meeting Proof" 
+                  className="w-full h-48 object-cover rounded-lg border border-border"
+                />
+              </div>
+            )}
+          </div>
+        </GlassModal>
+      )}
     </div>
   );
 }

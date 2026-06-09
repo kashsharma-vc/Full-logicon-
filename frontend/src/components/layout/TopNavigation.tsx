@@ -1,3 +1,4 @@
+import { API_ROOT } from "@/config";
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -36,7 +37,6 @@ import { toast } from "sonner";
 import { useMasterData } from "@/contexts/MasterDataContext";
 import { useTheme } from "@/contexts/ThemeProvider";
 
-const API = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
 
 interface TopNavigationProps {
   activeTab: string;
@@ -99,7 +99,7 @@ export function TopNavigation({
 
     const checkNewAlerts = async () => {
       try {
-        const res = await fetch(`${API}/api/ops/alerts/?resolved=False`);
+        const res = await fetch(`${API_ROOT}/api/ops/alerts/?resolved=False`);
         if (res.ok) {
           const data = await res.json();
           const unhandledAlerts = Array.isArray(data) ? data.filter(a => !a.resolved) : [];
@@ -153,11 +153,11 @@ export function TopNavigation({
         <div className="flex items-center justify-between gap-4">
           {/* Logo */}
           <div className="flex items-center gap-3 shrink-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-accent flex items-center justify-center">
-              <Building2 className="w-6 h-6 text-primary-foreground" />
+            <div className="h-10 flex items-center justify-center">
+              <img src="/logicon-logo.png" alt="Logicon Logo" className="h-full object-contain" />
             </div>
             <div className="hidden sm:block">
-              <h1 className="font-display font-bold text-lg gradient-text">Field Senses</h1>
+              <h1 className="font-display font-bold text-lg gradient-text">Logicon</h1>
               <p className="text-xs text-muted-foreground capitalize">{userName} • {rawRole.toLowerCase()}</p>
             </div>
           </div>

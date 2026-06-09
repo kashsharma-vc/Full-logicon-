@@ -24,6 +24,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export interface Column<T> {
   key: keyof T | string;
@@ -39,6 +45,8 @@ interface DataTableProps<T> {
   onView?: (row: T) => void;
   onEdit?: (row: T) => void;
   onDelete?: (row: T) => void;
+  canEdit?: (row: T) => boolean;
+  canDelete?: (row: T) => boolean;
   searchPlaceholder?: string;
   showExport?: boolean;
   onExport?: () => void;
@@ -51,6 +59,8 @@ export function DataTable<T extends { id: string | number }>({
   onView,
   onEdit,
   onDelete,
+  canEdit,
+  canDelete,
   searchPlaceholder = "Search...",
   showExport = true,
   onExport,
@@ -115,6 +125,27 @@ export function DataTable<T extends { id: string | number }>({
     );
   };
 
+  const handleCSVExport = () => {
+    const headers = columns.map(c => c.header).join(",");
+    const csvData = filteredData.map(row => {
+      return columns.map(col => {
+        let val = getNestedValue(row, col.key as string);
+        if (val === null || val === undefined) val = "";
+        return `"${String(val).replace(/"/g, '""')}"`;
+      }).join(",");
+    });
+    
+    const blob = new Blob([headers + "\\n" + csvData.join("\\n")], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", "export.csv");
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="glass-card overflow-hidden">
       {/* Toolbar */}
@@ -141,10 +172,31 @@ export function DataTable<T extends { id: string | number }>({
             </Button>
           )}
           {showExport && (
-            <Button variant="outline" size="sm" className="gap-2" onClick={onExport}>
-              <Download className="w-4 h-4" />
-              <span className="hidden sm:inline">Export</span>
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className="gap-2">
+                  <Download className="w-4 h-4" />
+                  <span className="hidden sm:inline">Export</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => {
+                  if (onExport) {
+                    onExport();
+                  } else {
+                    handleCSVExport();
+                  }
+                }}>
+                  Export as Excel/CSV
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => {
+                  alert("PDF export functionality will be integrated with a backend PDF generator.");
+                  window.print();
+                }}>
+                  Export as PDF
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
         </div>
       </div>
@@ -227,7 +279,7 @@ export function DataTable<T extends { id: string | number }>({
                           <Eye className="w-4 h-4" />
                         </Button>
                       )}
-                      {onEdit && (
+                      {onEdit && (!canEdit || canEdit(row)) && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -237,7 +289,7 @@ export function DataTable<T extends { id: string | number }>({
                           <Pencil className="w-4 h-4" />
                         </Button>
                       )}
-                      {onDelete && (
+                      {onDelete && (!canDelete || canDelete(row)) && (
                         <Button
                           variant="ghost"
                           size="icon"

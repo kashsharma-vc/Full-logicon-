@@ -16,6 +16,7 @@ import {
   getEligibleOpsManagerEmployees,
   getAssignableEmployees,
 } from "@/data/masterData";
+import { apiClient } from "@/services/api";
 import {
   Distributor,
   Territory,
@@ -502,12 +503,11 @@ export function MasterDataProvider({ children }: { children: ReactNode }) {
   // Fetch from backend on mount
   React.useEffect(() => {
     let intervalId: any = null;
-    // Use the centralized apiClient
-    import('@/services/api').then(({ apiClient }) => {
-      const get = apiClient.get;
+    const get = apiClient.get;
 
-      // Core entities
-      Promise.all([
+    console.log("Fetching core entities...");
+    // Core entities
+    Promise.all([
         get(`/employees/`),
         get(`/roles/`),
         get(`/departments/`),
@@ -515,6 +515,7 @@ export function MasterDataProvider({ children }: { children: ReactNode }) {
         get(`/role-permissions/`),
         get(`/reporting-managers/`),
       ]).then(([empData, roleData, deptData, statusData, permData, repData]) => {
+        console.log("Core entities fetched. empData:", empData);
         if (Array.isArray(empData) && empData.length > 0) setEmployees(empData);
         if (Array.isArray(roleData) && roleData.length > 0) setRoles(roleData);
         if (Array.isArray(deptData) && deptData.length > 0) setDepartments(deptData);
@@ -584,7 +585,6 @@ export function MasterDataProvider({ children }: { children: ReactNode }) {
 
       // Auto-refresh dynamic data every 5 seconds for real-time admin view
       // Polling removed as requested by user
-    });
 
     return () => {
       // Cleanup if needed in the future

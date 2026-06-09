@@ -13,6 +13,8 @@ interface FormField {
   type: string;
   label: string;
   options?: string[];
+  requirePhoto?: boolean;
+  requireComment?: boolean;
 }
 
 interface FormTemplate {
@@ -70,6 +72,8 @@ export function FormBuilderTab() {
       id: `field_${Date.now()}`,
       type: "text",
       label: "New Field",
+      requirePhoto: true,
+      requireComment: true,
     };
     setTemplate({
       ...template,
@@ -173,6 +177,7 @@ export function FormBuilderTab() {
                     <SelectContent>
                       <SelectItem value="text">Text Input</SelectItem>
                       <SelectItem value="radio">Radio Buttons</SelectItem>
+                      <SelectItem value="photo">Photo Upload</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -187,6 +192,29 @@ export function FormBuilderTab() {
                     />
                   </div>
                 )}
+                
+                <div className="space-y-4 md:col-span-2 pt-2 border-t mt-2">
+                  <div className="flex items-center gap-2">
+                    <input 
+                      type="checkbox" 
+                      id={`req-photo-${field.id}`}
+                      checked={field.requirePhoto !== false} 
+                      onChange={(e) => updateField(index, { requirePhoto: e.target.checked })}
+                      className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+                    />
+                    <Label htmlFor={`req-photo-${field.id}`} className="cursor-pointer">Require Photo Proof for this question</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input 
+                      type="checkbox" 
+                      id={`req-comment-${field.id}`}
+                      checked={field.requireComment !== false} 
+                      onChange={(e) => updateField(index, { requireComment: e.target.checked })}
+                      className="w-4 h-4 rounded border-gray-300 text-primary focus:ring-primary"
+                    />
+                    <Label htmlFor={`req-comment-${field.id}`} className="cursor-pointer">Require Comment/Remarks for this question</Label>
+                  </div>
+                </div>
               </div>
 
               <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-600 hover:bg-red-50 mt-6" onClick={() => removeField(index)}>
@@ -215,6 +243,11 @@ export function FormBuilderTab() {
               <Label className="text-base font-semibold">{index + 1}. {field.label}</Label>
               {field.type === 'text' ? (
                 <Input placeholder="Employee will enter text here..." disabled className="bg-white/50" />
+              ) : field.type === 'photo' ? (
+                <div className="w-full border-2 border-dashed border-primary/30 rounded-lg p-6 flex flex-col items-center justify-center text-primary/60 bg-white/50 mt-2">
+                  <Plus className="w-6 h-6 mb-2" />
+                  <span className="text-sm font-medium">Capture Photo</span>
+                </div>
               ) : (
                 <div className="space-y-3 mt-3">
                   {field.options?.map((opt, i) => (
@@ -225,6 +258,23 @@ export function FormBuilderTab() {
                   ))}
                 </div>
               )}
+              
+              <div className="mt-4 space-y-3 border-t border-white/10 pt-3">
+                {field.requirePhoto !== false && (
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground flex items-center gap-1"><Plus className="w-3 h-3" /> Mandatory Photo Proof</Label>
+                    <div className="w-full border-2 border-dashed border-primary/20 rounded-lg p-3 flex flex-col items-center justify-center text-primary/40 bg-white/30">
+                      <span className="text-xs font-medium">Upload Image</span>
+                    </div>
+                  </div>
+                )}
+                {field.requireComment !== false && (
+                  <div className="space-y-1">
+                    <Label className="text-xs text-muted-foreground">Mandatory Comment</Label>
+                    <Input placeholder="Enter comment..." disabled className="bg-white/30 h-8 text-xs" />
+                  </div>
+                )}
+              </div>
             </div>
           ))}
           {template.schema.length === 0 && (

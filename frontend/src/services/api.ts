@@ -1,6 +1,4 @@
-// const host = window.location.hostname;
-// const BASE_URL = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : `http://${host}:8000/api`;
-const BASE_URL = `https://fieldops.vibecopilot.ai/api`;
+import { API_BASE_URL } from '@/config';
 
 const getHeaders = () => {
   return {
@@ -13,7 +11,7 @@ const getHeaders = () => {
 export const apiClient = {
   get: async <T = any>(endpoint: string): Promise<T | null> => {
     try {
-      const response = await fetch(`${BASE_URL}${endpoint}`, {
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         headers: getHeaders()
       });
       if (!response.ok) {
@@ -28,7 +26,7 @@ export const apiClient = {
 
   post: async <T = any>(endpoint: string, data: any): Promise<T | null> => {
     try {
-      const response = await fetch(`${BASE_URL}${endpoint}`, {
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -44,7 +42,7 @@ export const apiClient = {
   },
   put: async <T = any>(endpoint: string, data: any): Promise<T | null> => {
     try {
-      const response = await fetch(`${BASE_URL}${endpoint}`, {
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -61,7 +59,7 @@ export const apiClient = {
 
   patch: async <T = any>(endpoint: string, data: any): Promise<T | null> => {
     try {
-      const response = await fetch(`${BASE_URL}${endpoint}`, {
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'PATCH',
         headers: getHeaders(),
         body: JSON.stringify(data),
@@ -78,7 +76,7 @@ export const apiClient = {
 
   delete: async (endpoint: string): Promise<boolean> => {
     try {
-      const response = await fetch(`${BASE_URL}${endpoint}`, {
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: 'DELETE',
       });
       return response.ok;

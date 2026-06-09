@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-type StatusType = "active" | "inactive" | "online" | "offline" | "pending" | "delayed" | "completed" | "idle" | "success" | "warning" | "error" | "info" | "scheduled" | "cancelled" | "rescheduled";
+type StatusType = "active" | "inactive" | "online" | "offline" | "pending" | "delayed" | "completed" | "idle" | "success" | "warning" | "error" | "info" | "scheduled" | "cancelled" | "rescheduled" | "absent" | "not_started" | "at_site" | "traveling" | string;
 
 interface StatusBadgeProps {
   status: StatusType;
@@ -9,7 +9,7 @@ interface StatusBadgeProps {
   className?: string;
 }
 
-const statusConfig: Record<StatusType, { bg: string; text: string; dot: string }> = {
+const statusConfig: Record<string, { bg: string; text: string; dot: string }> = {
   active: { bg: "bg-success/10", text: "text-success", dot: "bg-success" },
   inactive: { bg: "bg-destructive/10", text: "text-destructive", dot: "bg-destructive" },
   online: { bg: "bg-success/10", text: "text-success", dot: "bg-success" },
@@ -25,6 +25,10 @@ const statusConfig: Record<StatusType, { bg: string; text: string; dot: string }
   scheduled: { bg: "bg-info/10", text: "text-info", dot: "bg-info" },
   cancelled: { bg: "bg-destructive/10", text: "text-destructive", dot: "bg-destructive" },
   rescheduled: { bg: "bg-warning/10", text: "text-warning", dot: "bg-warning" },
+  absent: { bg: "bg-destructive/10", text: "text-destructive", dot: "bg-destructive" },
+  not_started: { bg: "bg-muted", text: "text-muted-foreground", dot: "bg-muted-foreground" },
+  at_site: { bg: "bg-success/10", text: "text-success", dot: "bg-success" },
+  traveling: { bg: "bg-primary/10", text: "text-primary", dot: "bg-primary" },
 };
 
 export function StatusBadge({ status, label, pulse = false, className }: StatusBadgeProps) {

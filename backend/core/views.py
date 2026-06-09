@@ -13,6 +13,30 @@ class RoleViewSet(viewsets.ModelViewSet):
     queryset = Role.objects.all()
     serializer_class = RoleSerializer
 
+    def create(self, request, *args, **kwargs):
+        role_name = request.data.get('roleName', '').lower()
+        role_code = request.data.get('roleCode', '').upper()
+        if role_name in ['admin', 'system admin'] or role_code == 'ADMIN':
+            return Response({"error": "Cannot create an Admin role."}, status=status.HTTP_403_FORBIDDEN)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.roleCode == 'ADMIN' or instance.roleName.lower() in ['admin', 'system admin']:
+            return Response({"error": "Cannot modify an Admin role."}, status=status.HTTP_403_FORBIDDEN)
+        
+        role_name = request.data.get('roleName', '').lower()
+        role_code = request.data.get('roleCode', '').upper()
+        if role_name in ['admin', 'system admin'] or role_code == 'ADMIN':
+            return Response({"error": "Cannot change role to an Admin role."}, status=status.HTTP_403_FORBIDDEN)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.roleCode == 'ADMIN' or instance.roleName.lower() in ['admin', 'system admin']:
+            return Response({"error": "Cannot delete an Admin role."}, status=status.HTTP_403_FORBIDDEN)
+        return super().destroy(request, *args, **kwargs)
+
 class DepartmentViewSet(viewsets.ModelViewSet):
     queryset = Department.objects.all()
     serializer_class = DepartmentSerializer
@@ -38,6 +62,38 @@ class EmployeeViewSet(viewsets.ModelViewSet):
             return queryset.filter(id=user_id)
             
         return queryset
+
+    def create(self, request, *args, **kwargs):
+        role_id = request.data.get('roleId')
+        if role_id:
+            try:
+                role = Role.objects.get(id=role_id)
+                if role.roleCode == 'ADMIN' or role.roleName.lower() in ['admin', 'system admin']:
+                    return Response({"error": "Cannot create an Admin or System Admin."}, status=status.HTTP_403_FORBIDDEN)
+            except Role.DoesNotExist:
+                pass
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.roleId and (instance.roleId.roleCode == 'ADMIN' or instance.roleId.roleName.lower() in ['admin', 'system admin']):
+            return Response({"error": "Cannot modify an Admin or System Admin."}, status=status.HTTP_403_FORBIDDEN)
+        
+        role_id = request.data.get('roleId')
+        if role_id:
+            try:
+                role = Role.objects.get(id=role_id)
+                if role.roleCode == 'ADMIN' or role.roleName.lower() in ['admin', 'system admin']:
+                    return Response({"error": "Cannot assign Admin or System Admin role."}, status=status.HTTP_403_FORBIDDEN)
+            except Role.DoesNotExist:
+                pass
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.roleId and (instance.roleId.roleCode == 'ADMIN' or instance.roleId.roleName.lower() in ['admin', 'system admin']):
+            return Response({"error": "Cannot delete an Admin or System Admin."}, status=status.HTTP_403_FORBIDDEN)
+        return super().destroy(request, *args, **kwargs)
 
 class RolePermissionViewSet(viewsets.ModelViewSet):
     queryset = RolePermission.objects.all()

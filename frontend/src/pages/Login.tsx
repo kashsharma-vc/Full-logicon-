@@ -4,6 +4,7 @@ import { Eye, EyeOff, Lock, Mail, Shield, ChevronRight, Info } from "lucide-reac
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence, Variants } from "framer-motion";
+import { API_BASE_URL } from "@/config";
 
 const containerVariants: Variants = {
   hidden: { opacity: 0, y: 30, scale: 0.95 },
@@ -34,11 +35,8 @@ const Login = () => {
     setIsLoading(true);
 
     try {
-      // const BASE = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:8000`;
-      const BASE = `https://fieldops.vibecopilot.ai/api`;
-
-      // const response = await fetch(`${BASE}/api/auth/login/`, {
-      const response = await fetch(`${BASE}/auth/login/`, {
+      // const response = await fetch(`${API_BASE_URL}/auth/login/`, {
+      const response = await fetch(`${API_BASE_URL}/auth/login/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
@@ -93,10 +91,10 @@ const Login = () => {
         <div className="bg-white/90 backdrop-blur-2xl rounded-[2rem] shadow-[0_20px_60px_-15px_rgba(37,99,235,0.15)] p-8 sm:p-10 relative border border-white/50">
 
           <motion.div variants={itemVariants} className="flex flex-col items-center mb-10">
-            <div className="w-16 h-16 bg-gradient-to-br from-blue-400 to-indigo-500 rounded-2xl flex items-center justify-center mb-6 shadow-xl shadow-blue-500/20 ring-4 ring-white">
-              <Shield className="w-8 h-8 text-white drop-shadow-md" />
+            <div className="h-16 flex items-center justify-center mb-6">
+              <img src="/logicon-logo.png" alt="Logicon Logo" className="h-full object-contain drop-shadow-md" />
             </div>
-            <p className="text-xs font-bold text-indigo-500 uppercase tracking-[0.2em] mb-3">Field Senses</p>
+            <p className="text-xs font-bold text-indigo-500 uppercase tracking-[0.2em] mb-3">Logicon</p>
             <h1 className="text-3xl font-extrabold text-slate-900 mb-2 tracking-tight">Welcome Back</h1>
             <p className="text-sm text-slate-500 font-medium">Enter your credentials to access your portal</p>
           </motion.div>
@@ -186,36 +184,7 @@ const Login = () => {
           </form>
         </div>
 
-        {/* Demo Credentials Box */}
-        <motion.div variants={itemVariants} className="mt-8">
-          <div className="bg-blue-50/80 backdrop-blur-md rounded-[1.5rem] p-5 border border-blue-100 shadow-sm relative overflow-hidden group">
-            {/* Decorative background element */}
-            <div className="absolute top-0 right-0 w-32 h-32 bg-blue-200/30 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none" />
 
-            <div className="flex items-center gap-2 mb-3 relative z-10">
-              <Info className="w-4 h-4 text-blue-500" />
-              <p className="text-xs font-bold text-blue-800 uppercase tracking-wider">Demo Access</p>
-            </div>
-
-            <div className="space-y-2.5 relative z-10">
-              {[
-                { role: 'Admin', email: 'admin@example.com' },
-                { role: 'Manager', email: 'bob@example.com' },
-                { role: 'Employee', email: 'eve@example.com' }
-              ].map((cred) => (
-                <div key={cred.role} className="flex justify-between items-center text-sm">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-                    <span className="font-semibold text-slate-700 w-20">{cred.role}</span>
-                  </div>
-                  <span className="text-slate-500 font-mono text-xs bg-white/60 px-2 py-1 rounded-md border border-slate-100">
-                    {cred.email} / password123
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </motion.div>
 
       </motion.div>
     </div>
