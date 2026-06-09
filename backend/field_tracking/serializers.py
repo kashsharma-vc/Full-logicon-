@@ -132,6 +132,9 @@ class AuditLogSerializer(serializers.ModelSerializer):
 from .models import AdHocMeeting
 from django.conf import settings
 import requests
+import logging
+
+logger = logging.getLogger(__name__)
 
 class AdHocMeetingSerializer(serializers.ModelSerializer):
     date = serializers.DateField(format='%d/%m/%Y', input_formats=['%m/%d/%Y', '%d/%m/%Y', '%Y-%m-%d', 'iso-8601'])
@@ -158,35 +161,83 @@ class AdHocMeetingSerializer(serializers.ModelSerializer):
             
         api_key = getattr(settings, 'GOOGLE_MAPS_API_KEY', '')
         if not api_key:
+            logger.warning("GOOGLE_MAPS_API_KEY is not configured in settings.")
+            return None
+
+        # Validate that coordinates exist
+        if not all([obj.current_lat, obj.current_lng, obj.destination_lat, obj.destination_lng]):
+            logger.warning(f"Meeting {obj.id} is missing coordinate data.")
             return None
             
-        url = "https://maps.googleapis.com/maps/api/distancematrix/json"
-        params = {
-            "origins": f"{obj.current_lat},{obj.current_lng}",
-            "destinations": f"{obj.destination_lat},{obj.destination_lng}",
-            "key": api_key,
-            "departure_time": "now", # Gets duration in traffic
+        # Use Routes API (modern replacement for Distance Matrix API)
+        url = "https://routes.googleapis.com/directions/v2:computeRoutes"
+        headers = {
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": api_key,
+            "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.travelAdvisory.speedReadingIntervals",
+        }
+        body = {
+            "origin": {
+                "location": {
+                    "latLng": {
+                        "latitude": float(obj.current_lat),
+                        "longitude": float(obj.current_lng)
+                    }
+                }
+            },
+            "destination": {
+                "location": {
+                    "latLng": {
+                        "latitude": float(obj.destination_lat),
+                        "longitude": float(obj.destination_lng)
+                    }
+                }
+            },
+            "travelMode": "DRIVE",
+            "routingPreference": "TRAFFIC_AWARE_OPTIMAL",
         }
         
         try:
-            response = requests.get(url, params=params, timeout=5)
+            response = requests.post(url, json=body, headers=headers, timeout=5)
             data = response.json()
-            if data['status'] == 'OK' and data['rows'][0]['elements'][0]['status'] == 'OK':
-                element = data['rows'][0]['elements'][0]
+
+            if 'error' in data:
+                logger.error(f"Routes API error for meeting {obj.id}: {data['error']}")
+                self.context[cache_key] = None
+                return None
+
+            if data.get('routes'):
+                route = data['routes'][0]
+                duration_seconds = int(route.get('duration', '0s').rstrip('s'))
+                distance_meters = route.get('distanceMeters', 0)
+
+                # Format values for display
+                distance_km = round(distance_meters / 1000, 1)
+                distance_text = f"{distance_km} km"
+                duration_minutes = round(duration_seconds / 60)
+                if duration_minutes >= 60:
+                    hours = duration_minutes // 60
+                    mins = duration_minutes % 60
+                    duration_text = f"{hours}h {mins} mins" if mins else f"{hours}h"
+                else:
+                    duration_text = f"{duration_minutes} mins"
+
                 result = {
-                    'distance': element['distance']['text'],
-                    'duration': element['duration']['text'],
-                    'duration_in_traffic': element.get('duration_in_traffic', {}).get('text', element['duration']['text']),
-                    'duration_value': element['duration']['value'],
-                    'traffic_value': element.get('duration_in_traffic', {}).get('value', element['duration']['value'])
+                    'distance': distance_text,
+                    'duration': duration_text,
+                    'duration_in_traffic': duration_text,
+                    'duration_value': duration_seconds,
+                    'traffic_value': duration_seconds,
+                    'distance_meters': distance_meters,
                 }
                 self.context[cache_key] = result
                 return result
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"Routes API exception for meeting {obj.id}: {e}")
             
         self.context[cache_key] = None
         return None
+
 
     def get_eta_time(self, obj):
         data = self.get_google_maps_data(obj)
@@ -212,61 +263,86 @@ class AdHocMeetingSerializer(serializers.ModelSerializer):
         return "Moderate (est)" # Fallback dummy data if API key missing
 
     def _get_journey_data(self, obj):
-        if obj.status != 'Completed' or not obj.start_time or not obj.end_time:
+        # Treat both Completed and Closed as finished meetings
+        if obj.status not in ('Completed', 'Closed') or not obj.start_time or not obj.end_time:
             return None
             
         cache_key = f'journey_{obj.id}'
         if cache_key in self.context:
             return self.context[cache_key]
             
+        # Calculate actual elapsed duration from timestamps
+        duration_delta = obj.end_time - obj.start_time
+        hours, remainder = divmod(duration_delta.total_seconds(), 3600)
+        minutes, _ = divmod(remainder, 60)
+        duration_text = f"{int(hours)}h {int(minutes)}m" if hours else f"{int(minutes)}m"
+            
         result = {
-            "duration": None,
+            "duration": duration_text,
             "distance": "0 km",
             "traffic_condition": "Unknown"
         }
         
-        duration_delta = obj.end_time - obj.start_time
-        hours, remainder = divmod(duration_delta.total_seconds(), 3600)
-        minutes, seconds = divmod(remainder, 60)
-        result['duration'] = f"{int(hours)}h {int(minutes)}m" if hours else f"{int(minutes)}m"
-            
+        # Fetch distance and traffic from Routes API using the journey start/end coordinates
         if obj.start_lat and obj.start_lng and obj.end_lat and obj.end_lng:
             api_key = getattr(settings, 'GOOGLE_MAPS_API_KEY', '')
             if api_key:
-                url = "https://maps.googleapis.com/maps/api/distancematrix/json"
-                params = {
-                    "origins": f"{obj.start_lat},{obj.start_lng}",
-                    "destinations": f"{obj.end_lat},{obj.end_lng}",
-                    "key": api_key,
-                    "departure_time": "now",
+                url = "https://routes.googleapis.com/directions/v2:computeRoutes"
+                headers = {
+                    "Content-Type": "application/json",
+                    "X-Goog-Api-Key": api_key,
+                    "X-Goog-FieldMask": "routes.duration,routes.distanceMeters",
+                }
+                body = {
+                    "origin": {
+                        "location": {
+                            "latLng": {
+                                "latitude": float(obj.start_lat),
+                                "longitude": float(obj.start_lng)
+                            }
+                        }
+                    },
+                    "destination": {
+                        "location": {
+                            "latLng": {
+                                "latitude": float(obj.end_lat),
+                                "longitude": float(obj.end_lng)
+                            }
+                        }
+                    },
+                    "travelMode": "DRIVE",
+                    "routingPreference": "TRAFFIC_AWARE_OPTIMAL",
                 }
                 try:
-                    response = requests.get(url, params=params, timeout=5)
+                    response = requests.post(url, json=body, headers=headers, timeout=5)
                     data = response.json()
-                    if data['status'] == 'OK' and data['rows'][0]['elements'][0]['status'] == 'OK':
-                        element = data['rows'][0]['elements'][0]
-                        result['distance'] = element['distance']['text']
-                        
-                        duration_value = element['duration']['value']
-                        traffic_value = element.get('duration_in_traffic', {}).get('value', duration_value)
-                        
-                        if traffic_value > duration_value * 1.5:
+
+                    if 'error' in data:
+                        logger.error(f"Routes API journey error for meeting {obj.id}: {data['error']}")
+                    elif data.get('routes'):
+                        route = data['routes'][0]
+                        distance_meters = route.get('distanceMeters', 0)
+                        route_duration_s = int(route.get('duration', '0s').rstrip('s'))
+
+                        distance_km = round(distance_meters / 1000, 1)
+                        result['distance'] = f"{distance_km} km"
+
+                        # Compare actual travel time vs. route estimate for traffic condition
+                        actual_seconds = duration_delta.total_seconds()
+                        if actual_seconds > route_duration_s * 1.5:
                             result['traffic_condition'] = "Heavy"
-                        elif traffic_value > duration_value * 1.2:
+                        elif actual_seconds > route_duration_s * 1.2:
                             result['traffic_condition'] = "Moderate"
                         else:
                             result['traffic_condition'] = "Light"
-                except Exception:
-                    pass
-            else:
-                result['distance'] = "12.5 km (est)"
-                result['traffic_condition'] = "Moderate (est)"
+                except Exception as e:
+                    logger.error(f"Routes API journey exception for meeting {obj.id}: {e}")
                 
         self.context[cache_key] = result
         return result
 
     def get_reached_time(self, obj):
-        return obj.end_time if obj.status == 'Completed' else None
+        return obj.end_time if obj.status in ('Completed', 'Closed') else None
 
     def get_duration(self, obj):
         data = self._get_journey_data(obj)

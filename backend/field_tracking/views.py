@@ -601,9 +601,16 @@ class SiteVisitFormTemplateView(generics.RetrieveUpdateAPIView):
                 visit_log.photo = photo
             visit_log.save()
             
-            # If the visit log is linked to a meeting, complete it
+            # If the visit log is linked to a meeting, close it and record end location
             if visit_log.meeting:
                 visit_log.meeting.status = 'Closed'
+                visit_log.meeting.end_time = timezone.now()
+                # Capture GPS coordinates submitted with the form as the end location
+                lat = request.data.get('latitude') or request.data.get('lat')
+                lng = request.data.get('longitude') or request.data.get('lng')
+                if lat and lng:
+                    visit_log.meeting.end_lat = lat
+                    visit_log.meeting.end_lng = lng
                 visit_log.meeting.save()
                 
             from .models import AuditLog
@@ -1137,17 +1144,8 @@ class MobileDashboardAPIView(APIView):
             minutes = remainder // 60
             active_hours_str = f"{hours}h {minutes}m"
             
-        # 4. Today's Schedule List
+        # 4. Today's Schedule List (only show scheduled meetings, not ad-hoc check-ins)
         schedule = []
-        for v in visits:
-            schedule.append({
-                'id': f"visit_{v.id}",
-                'client_name': v.site.name,
-                'meeting_title': "Site Visit",
-                'time': timezone.localtime(v.check_in_time).strftime('%I:%M %p'),
-                'location_name': "At Site",
-                'status': 'Closed'
-            })
             
         for m in meetings:
             schedule.append({

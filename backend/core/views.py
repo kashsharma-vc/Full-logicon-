@@ -107,6 +107,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth.models import User
+from django.contrib.auth import authenticate
 
 class LoginView(APIView):
     @extend_schema(
@@ -146,40 +147,34 @@ class LoginView(APIView):
         email = request.data.get('email')
         password = request.data.get('password')
         
-        employee = Employee.objects.filter(email=email, password=password).first()
+        user = authenticate(username=email, password=password)
+        
+        if not user:
+            return Response({"error": "Invalid username or password"}, status=status.HTTP_401_UNAUTHORIZED)
+            
+        employee = Employee.objects.filter(email=email).first()
         
         if not employee:
-            if email == "admin@example.com" and password == "Admin@123":
-                user, _ = User.objects.get_or_create(username=email, defaults={'email': email})
-                refresh = RefreshToken.for_user(user)
-                return Response({
-                    "id": "admin",
-                    "fullName": "System Admin",
-                    "email": email,
-                    "roleCode": "ADMIN",
-                    "departmentId": "admin",
-                    "employeeId": "admin",
-                    "profilePhoto": None,
-                    "token": {
-                        "access": str(refresh.access_token),
-                        "refresh": str(refresh)
-                    }
-                })
-            return Response({"error": "Invalid username or password"}, status=status.HTTP_401_UNAUTHORIZED)
+            # If standard Django user exists but no Employee profile is linked (e.g., standard superuser)
+            refresh = RefreshToken.for_user(user)
+            return Response({
+                "id": str(user.id),
+                "fullName": user.get_full_name() or user.username,
+                "email": user.email,
+                "roleCode": "ADMIN" if user.is_superuser else "NONE",
+                "departmentId": "admin" if user.is_superuser else None,
+                "employeeId": f"usr-{user.id}",
+                "profilePhoto": None,
+                "token": {
+                    "access": str(refresh.access_token),
+                    "refresh": str(refresh)
+                }
+            })
             
         if not employee.accountStatus:
             return Response({"error": "Account is disabled. Please contact administrator."}, status=status.HTTP_403_FORBIDDEN)
             
         roleCode = employee.roleId.roleCode if employee.roleId else "NONE"
-        
-        # Ensure a standard Django User exists for JWT Authentication
-        user, _ = User.objects.get_or_create(username=employee.email, defaults={
-            'email': employee.email,
-            'first_name': employee.fullName.split(' ')[0],
-            'last_name': ' '.join(employee.fullName.split(' ')[1:])
-        })
-        user.set_password(employee.password)
-        user.save()
         
         # Generate JWT Token for the standard User
         refresh = RefreshToken.for_user(user)

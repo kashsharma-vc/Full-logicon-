@@ -21,10 +21,48 @@ class ProjectSerializer(serializers.ModelSerializer):
         model = Project
         fields = '__all__'
 
+from django.contrib.auth.models import User
+from django.contrib.auth.hashers import make_password
+
 class EmployeeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Employee
         fields = '__all__'
+
+    def create(self, validated_data):
+        password = validated_data.pop('password', None)
+        employee = super().create(validated_data)
+        if password:
+            employee.password = make_password(password)
+            employee.save(update_fields=['password'])
+        self._sync_django_user(employee, password)
+        return employee
+
+    def update(self, instance, validated_data):
+        password = validated_data.pop('password', None)
+        employee = super().update(instance, validated_data)
+        if password:
+            employee.password = make_password(password)
+            employee.save(update_fields=['password'])
+        self._sync_django_user(employee, password)
+        return employee
+
+    def _sync_django_user(self, employee, raw_password=None):
+        user, created = User.objects.get_or_create(username=employee.email, defaults={
+            'email': employee.email,
+        })
+        if employee.fullName:
+            parts = employee.fullName.split(' ')
+            user.first_name = parts[0]
+            if len(parts) > 1:
+                user.last_name = ' '.join(parts[1:])
+        
+        if raw_password:
+            user.set_password(raw_password)
+        elif employee.password:
+            user.password = employee.password
+
+        user.save()
 
 class RolePermissionSerializer(serializers.ModelSerializer):
     class Meta:
