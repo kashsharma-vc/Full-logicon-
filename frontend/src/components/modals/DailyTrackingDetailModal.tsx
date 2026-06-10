@@ -239,6 +239,59 @@ export function DailyTrackingDetailModal({
   const replayIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   
   const [realEta, setRealEta] = useState<string | null>(null);
+  const [startLocationName, setStartLocationName] = useState<string>("--");
+  const [endLocationName, setEndLocationName] = useState<string>("--");
+
+  useEffect(() => {
+    const tl = employeeData?.timeline;
+    if (!tl || tl.length === 0 || !window.google) {
+      setStartLocationName("--");
+      setEndLocationName("--");
+      return;
+    }
+
+    const geocoder = new window.google.maps.Geocoder();
+    
+    const firstEvent = tl[0];
+    const sLat = firstEvent.start_lat || firstEvent.lat;
+    const sLng = firstEvent.start_lng || firstEvent.lng;
+
+    if (sLat && sLng) {
+      setStartLocationName("Fetching...");
+      geocoder.geocode({ location: { lat: Number(sLat), lng: Number(sLng) } }, (results, status) => {
+        if (status === "OK" && results[0]) {
+          const parts = results[0].formatted_address.split(',');
+          setStartLocationName(parts.slice(0, 2).join(','));
+        } else {
+          setStartLocationName("Location not found");
+        }
+      });
+    } else {
+      setStartLocationName("--");
+    }
+
+    const lastEvent = tl[tl.length - 1];
+    if (lastEvent.status === 'Completed' || lastEvent.status === 'Closed' || lastEvent.status === 'Verified' || tl.length > 1) {
+      const eLat = lastEvent.end_lat || lastEvent.start_lat || lastEvent.lat;
+      const eLng = lastEvent.end_lng || lastEvent.start_lng || lastEvent.lng;
+
+      if (eLat && eLng) {
+        setEndLocationName("Fetching...");
+        geocoder.geocode({ location: { lat: Number(eLat), lng: Number(eLng) } }, (results, status) => {
+          if (status === "OK" && results[0]) {
+            const parts = results[0].formatted_address.split(',');
+            setEndLocationName(parts.slice(0, 2).join(','));
+          } else {
+            setEndLocationName("Location not found");
+          }
+        });
+      } else {
+        setEndLocationName("--");
+      }
+    } else {
+      setEndLocationName("--");
+    }
+  }, [employeeData]);
 
   useEffect(() => {
     const tl = employeeData?.timeline;
@@ -607,6 +660,21 @@ export function DailyTrackingDetailModal({
                     </Card>
                     <Card className="bg-card/50">
                       <CardContent className="p-3 flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-success/10 flex items-center justify-center">
+                          <MapPin className="w-4 h-4 text-success" />
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">
+                            Check-in Location
+                          </p>
+                          <p className="text-sm font-medium">
+                            {startLocationName}
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    <Card className="bg-card/50">
+                      <CardContent className="p-3 flex items-center gap-3">
                         <div className="w-9 h-9 rounded-lg bg-warning/10 flex items-center justify-center">
                           <Clock className="w-4 h-4 text-warning" />
                         </div>
@@ -616,6 +684,21 @@ export function DailyTrackingDetailModal({
                           </p>
                           <p className="text-sm font-medium">
                             {employee.checkOutTime || "Active"}
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                    <Card className="bg-card/50">
+                      <CardContent className="p-3 flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-lg bg-warning/10 flex items-center justify-center">
+                          <MapPin className="w-4 h-4 text-warning" />
+                        </div>
+                        <div>
+                          <p className="text-xs text-muted-foreground">
+                            Check-out Location
+                          </p>
+                          <p className="text-sm font-medium">
+                            {endLocationName}
                           </p>
                         </div>
                       </CardContent>

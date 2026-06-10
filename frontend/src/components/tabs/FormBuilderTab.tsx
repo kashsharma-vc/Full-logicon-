@@ -72,8 +72,8 @@ export function FormBuilderTab() {
       id: `field_${Date.now()}`,
       type: "text",
       label: "New Field",
-      requirePhoto: true,
-      requireComment: true,
+      requirePhoto: false,
+      requireComment: false,
     };
     setTemplate({
       ...template,
@@ -260,20 +260,20 @@ export function FormBuilderTab() {
               )}
               
               <div className="mt-4 space-y-3 border-t border-white/10 pt-3">
-                {field.requirePhoto !== false && (
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground flex items-center gap-1"><Plus className="w-3 h-3" /> Mandatory Photo Proof</Label>
-                    <div className="w-full border-2 border-dashed border-primary/20 rounded-lg p-3 flex flex-col items-center justify-center text-primary/40 bg-white/30">
-                      <span className="text-xs font-medium">Upload Image</span>
-                    </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground flex items-center gap-1">
+                    <Plus className="w-3 h-3" /> {field.requirePhoto !== false ? "Mandatory Photo Proof" : "Photo Proof (Optional)"}
+                  </Label>
+                  <div className="w-full border-2 border-dashed border-primary/20 rounded-lg p-3 flex flex-col items-center justify-center text-primary/40 bg-white/30">
+                    <span className="text-xs font-medium">Upload Image</span>
                   </div>
-                )}
-                {field.requireComment !== false && (
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Mandatory Comment</Label>
-                    <Input placeholder="Enter comment..." disabled className="bg-white/30 h-8 text-xs" />
-                  </div>
-                )}
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">
+                    {field.requireComment !== false ? "Mandatory Comment" : "Comment (Optional)"}
+                  </Label>
+                  <Input placeholder="Enter comment..." disabled className="bg-white/30 h-8 text-xs" />
+                </div>
               </div>
             </div>
           ))}

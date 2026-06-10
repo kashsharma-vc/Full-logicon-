@@ -30,21 +30,24 @@ class EmployeeSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
     def create(self, validated_data):
-        password = validated_data.pop('password', None)
+        raw_password = validated_data.pop('password', None)
+        # Hash the password and include it in the initial create call
+        # (password is a required field on Employee, so must be present)
+        if raw_password:
+            validated_data['password'] = make_password(raw_password)
+        elif 'password' not in validated_data:
+            # Fallback: create a hashed unusable password so field is never empty
+            validated_data['password'] = make_password(None)
         employee = super().create(validated_data)
-        if password:
-            employee.password = make_password(password)
-            employee.save(update_fields=['password'])
-        self._sync_django_user(employee, password)
+        self._sync_django_user(employee, raw_password)
         return employee
 
     def update(self, instance, validated_data):
-        password = validated_data.pop('password', None)
+        raw_password = validated_data.pop('password', None)
+        if raw_password:
+            validated_data['password'] = make_password(raw_password)
         employee = super().update(instance, validated_data)
-        if password:
-            employee.password = make_password(password)
-            employee.save(update_fields=['password'])
-        self._sync_django_user(employee, password)
+        self._sync_django_user(employee, raw_password)
         return employee
 
     def _sync_django_user(self, employee, raw_password=None):

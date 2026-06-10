@@ -88,8 +88,10 @@ class CheckInView(generics.CreateAPIView):
     def perform_create(self, serializer):
         user = self.request.user
         site = serializer.validated_data.get('site')
-        recorded_lat = float(serializer.validated_data['recorded_lat'])
-        recorded_lng = float(serializer.validated_data['recorded_lng'])
+        recorded_lat_val = serializer.validated_data.get('recorded_lat')
+        recorded_lng_val = serializer.validated_data.get('recorded_lng')
+        recorded_lat = float(recorded_lat_val) if recorded_lat_val is not None else 0.0
+        recorded_lng = float(recorded_lng_val) if recorded_lng_val is not None else 0.0
         meeting = serializer.validated_data.get('meeting')
         
         if not site:
@@ -117,8 +119,12 @@ class CheckInView(generics.CreateAPIView):
             # Calculate distance to existing site
             site_lat = float(site.latitude)
             site_lng = float(site.longitude)
-            distance = calculate_haversine_distance(site_lat, site_lng, recorded_lat, recorded_lng)
-            is_verified = distance <= site.geofence_radius
+            if recorded_lat == 0.0 and recorded_lng == 0.0:
+                distance = 0.0
+                is_verified = True
+            else:
+                distance = calculate_haversine_distance(site_lat, site_lng, recorded_lat, recorded_lng)
+                is_verified = distance <= site.geofence_radius
             
         # Update meeting status if provided and check-in is verified
         if meeting and is_verified:
@@ -225,6 +231,10 @@ class AdminLiveOverviewView(generics.ListAPIView):
                     'site_name': site_display_name,
                     'lat': log.recorded_lat,
                     'lng': log.recorded_lng,
+                    'start_lat': log.recorded_lat,
+                    'start_lng': log.recorded_lng,
+                    'end_lat': log.recorded_lat,
+                    'end_lng': log.recorded_lng,
                     'time': log.check_in_time.isoformat(),
                     'end_time': log.check_in_time.isoformat(),
                     'status': 'Completed',
@@ -253,6 +263,10 @@ class AdminLiveOverviewView(generics.ListAPIView):
                     'client_name': m.client_name,
                     'lat': m.destination_lat,
                     'lng': m.destination_lng,
+                    'start_lat': m.start_lat,
+                    'start_lng': m.start_lng,
+                    'end_lat': m.end_lat,
+                    'end_lng': m.end_lng,
                     'time': m.created_at.isoformat(), # using created_at for chronological sort
                     'status': m.status,
                     'distance_km': m.distance_km,
@@ -539,10 +553,10 @@ class SiteVisitFormTemplateView(generics.RetrieveUpdateAPIView):
         if obj.schema and isinstance(obj.schema, list):
             modified = False
             for field in obj.schema:
-                if 'requirePhoto' not in field:
+                if field.get('requirePhoto') is not True:
                     field['requirePhoto'] = True
                     modified = True
-                if 'requireComment' not in field:
+                if field.get('requireComment') is not True:
                     field['requireComment'] = True
                     modified = True
             if modified:
@@ -1197,9 +1211,6 @@ class StartMeetingAPIView(APIView):
             
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
-        
-        if lat is None or lng is None:
-            return Response({"error": "latitude and longitude are required"}, status=400)
             
         meeting.status = 'In Progress'
         meeting.start_time = timezone.now()
@@ -1298,9 +1309,6 @@ class EndMeetingAPIView(APIView):
         lat = request.data.get('latitude')
         lng = request.data.get('longitude')
         photo = request.FILES.get('photo')
-        
-        if lat is None or lng is None:
-            return Response({"error": "latitude and longitude are required"}, status=400)
             
         meeting.status = 'Completed'
         meeting.end_time = timezone.now()

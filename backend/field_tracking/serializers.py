@@ -53,8 +53,8 @@ class VisitLogSerializer(serializers.ModelSerializer):
     site = serializers.PrimaryKeyRelatedField(queryset=Site.objects.all(), required=False, allow_null=True)
     site_name = serializers.CharField(write_only=True, required=False)
     meeting_id = serializers.PrimaryKeyRelatedField(queryset=AdHocMeeting.objects.all(), source='meeting', write_only=True, required=False, allow_null=True)
-    recorded_lat = serializers.FloatField()
-    recorded_lng = serializers.FloatField()
+    recorded_lat = serializers.FloatField(required=False, allow_null=True)
+    recorded_lng = serializers.FloatField(required=False, allow_null=True)
 
     class Meta:
         model = VisitLog
