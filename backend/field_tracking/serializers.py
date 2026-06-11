@@ -243,13 +243,13 @@ class AdHocMeetingSerializer(serializers.ModelSerializer):
         data = self.get_google_maps_data(obj)
         if data:
             return data['duration_in_traffic']
-        return "22 mins (est)" # Fallback dummy data if API key missing
+        return "Error" # Fallback dummy data if API key missing
 
     def get_total_distance(self, obj):
         data = self.get_google_maps_data(obj)
         if data:
             return data['distance']
-        return "8.4 km (est)" # Fallback dummy data if API key missing
+        return "Error" # Fallback dummy data if API key missing
         
     def get_traffic_status(self, obj):
         data = self.get_google_maps_data(obj)
@@ -260,7 +260,7 @@ class AdHocMeetingSerializer(serializers.ModelSerializer):
             elif data['traffic_value'] > data['duration_value'] * 1.2:
                 return "Moderate"
             return "Light"
-        return "Moderate (est)" # Fallback dummy data if API key missing
+        return "Error" # Fallback dummy data if API key missing
 
     def _get_journey_data(self, obj):
         # Treat both Completed and Closed as finished meetings
@@ -305,8 +305,8 @@ class AdHocMeetingSerializer(serializers.ModelSerializer):
                     "destination": {
                         "location": {
                             "latLng": {
-                                "latitude": float(obj.end_lat),
-                                "longitude": float(obj.end_lng)
+                                "latitude": float(obj.recorded_lat),
+                                "longitude": float(obj.recorded_lng)
                             }
                         }
                     },
