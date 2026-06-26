@@ -83,7 +83,7 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
     };
 
     let totalDist = 0;
-    const points = currentLocation ? [currentLocation, ...pathCoordinates] : pathCoordinates;
+    const points = currentLocation ? [...pathCoordinates, currentLocation] : pathCoordinates;
     for (let i = 0; i < points.length - 1; i++) {
       totalDist += getDistanceFromLatLonInKm(points[i].lat, points[i].lng, points[i + 1].lat, points[i + 1].lng);
     }
@@ -95,14 +95,15 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
 
   // Calculate moving marker position based on replayProgress (0 to 100) using the simple polyline array
   const getMovingPosition = (): Location | null => {
-    if (pathCoordinates.length < 2) return currentLocation || (pathCoordinates.length === 1 ? pathCoordinates[0] : null);
+    const fullPath = currentLocation ? [...pathCoordinates, currentLocation] : pathCoordinates;
+    if (fullPath.length < 2) return fullPath[0] || null;
 
-    const totalSegments = pathCoordinates.length - 1;
+    const totalSegments = fullPath.length - 1;
     const progressPerSegment = 100 / totalSegments;
     const currentSegmentIndex = Math.min(Math.floor(replayProgress / progressPerSegment), totalSegments - 1);
 
-    const startCoord = pathCoordinates[currentSegmentIndex];
-    const endCoord = pathCoordinates[currentSegmentIndex + 1];
+    const startCoord = fullPath[currentSegmentIndex];
+    const endCoord = fullPath[currentSegmentIndex + 1];
 
     const segmentProgress = (replayProgress % progressPerSegment) / progressPerSegment;
 
@@ -120,7 +121,7 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
     <div className="relative w-full h-full">
       {etaText && (
         <div className="absolute top-4 left-4 z-10 bg-card/90 backdrop-blur-md px-4 py-2 rounded-lg border border-border shadow-lg">
-          <p className="text-sm font-semibold text-foreground">Est. Time to Next Site</p>
+          <p className="text-sm font-semibold text-foreground">Est. Total Travel Time</p>
           <p className="text-xl font-bold text-primary">{etaText}</p>
         </div>
       )}
@@ -138,7 +139,7 @@ export function RouteReplayMap({ apiKey, routeStops, currentLocation, isPlaying,
         {/* Straight-line Polyline Route instead of Directions to save API costs */}
         {pathCoordinates.length > 1 && (
           <Polyline
-            path={currentLocation ? [currentLocation, ...pathCoordinates] : pathCoordinates}
+            path={currentLocation ? [...pathCoordinates, currentLocation] : pathCoordinates}
             options={{
               strokeColor: "hsl(var(--primary))",
               strokeOpacity: 0.8,

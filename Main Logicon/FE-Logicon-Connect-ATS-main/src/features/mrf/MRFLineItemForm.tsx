@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { ErrorState } from '@/components/ui/ErrorState'
@@ -36,6 +36,8 @@ export interface MRFLineItemFormValues {
   budget_min: string
   budget_max: string
   budget_plan: string
+  internal_requested_monthly_gross: string
+  internal_budget_variance_reason: string
 }
 
 function toNumberOrNull(v: string): number | null {
@@ -97,6 +99,8 @@ export function MRFLineItemForm({
     budget_min: initial?.budget_min ?? '',
     budget_max: initial?.budget_max ?? '',
     budget_plan: initial?.budget_plan != null ? String(initial.budget_plan) : '',
+    internal_requested_monthly_gross: initial?.internal_requested_monthly_gross ?? '',
+    internal_budget_variance_reason: initial?.internal_budget_variance_reason ?? '',
   }))
 
   const parentCtx = `${parentMrf.site}|${parentMrf.billing_type}|${parentMrf.requesting_department ?? ''}|${parentMrf.required_department ?? ''}`
@@ -257,11 +261,9 @@ export function MRFLineItemForm({
 
   const budgetRangeError = useMemo(() => {
     if (isBillable) return null
-    const min = toNumberOrNull(values.budget_min)
-    const max = toNumberOrNull(values.budget_max)
-    if (min != null && max != null && min > max) return 'Budget min cannot exceed budget max.'
+    if (!values.internal_requested_monthly_gross) return 'Requested monthly gross is required for internal hiring.'
     return null
-  }, [isBillable, values.budget_min, values.budget_max])
+  }, [isBillable, values.internal_requested_monthly_gross])
 
   const jobRoleError = useMemo(() => (values.job_role ? null : 'Job role is required.'), [values.job_role])
 
@@ -311,6 +313,8 @@ export function MRFLineItemForm({
         : toNumberOrNull(values.billing_rate_snapshot),
       budget_min: isBillable ? null : toNumberOrNull(values.budget_min),
       budget_max: isBillable ? null : toNumberOrNull(values.budget_max),
+      internal_requested_monthly_gross: isBillable ? null : values.internal_requested_monthly_gross.trim() || null,
+      internal_budget_variance_reason: isBillable ? null : values.internal_budget_variance_reason.trim() || null,
     }
     const bpTrim = values.budget_plan.trim()
     if (initial) {
@@ -631,23 +635,37 @@ export function MRFLineItemForm({
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
-              id="mrf_li_budget_min"
-              label="Monthly cost (min)"
-              value={values.budget_min}
-              onChange={(e) => setValues((v) => ({ ...v, budget_min: e.target.value }))}
+              id="mrf_li_internal_gross"
+              label="Requested Monthly Gross / CTC *"
+              value={values.internal_requested_monthly_gross}
+              onChange={(e) => setValues((v) => ({ ...v, internal_requested_monthly_gross: e.target.value }))}
               disabled={submitting}
               inputMode="decimal"
-              error={budgetRangeError ?? undefined}
-            />
-            <Input
-              id="mrf_li_budget_max"
-              label="Monthly cost (max)"
-              value={values.budget_max}
-              onChange={(e) => setValues((v) => ({ ...v, budget_max: e.target.value }))}
-              disabled={submitting}
-              inputMode="decimal"
+              error={!values.internal_requested_monthly_gross && !isBillable ? 'Required' : undefined}
             />
           </div>
+          {parentMrf.mrf_type === 'replacement' ? (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="mrf_li_variance_reason" className="text-sm font-medium text-app-secondary">
+                Variance Reason
+              </label>
+              <textarea
+                id="mrf_li_variance_reason"
+                value={values.internal_budget_variance_reason}
+                onChange={(e) => setValues((v) => ({ ...v, internal_budget_variance_reason: e.target.value }))}
+                disabled={submitting}
+                rows={2}
+                className="w-full rounded-panel border border-app-border bg-app-surface px-3 py-2 text-sm text-app-text shadow-panel placeholder:text-app-subtle focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                placeholder="Required if new salary exceeds previous employee's salary."
+              />
+              {initial?.internal_previous_employee_budget ? (
+                <p className="text-xs font-medium text-app-subtle">
+                  Previous employee baseline: {formatBudgetAmount(initial.internal_previous_employee_budget, 'INR')}
+                  {initial.internal_budget_variance ? ` (Variance: ${formatBudgetAmount(initial.internal_budget_variance, 'INR')})` : ''}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

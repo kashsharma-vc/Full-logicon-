@@ -15,6 +15,8 @@ import {
   ArrowUp,
   ArrowDown,
 } from "lucide-react";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -125,6 +127,35 @@ export function DataTable<T extends { id: string | number }>({
     );
   };
 
+  const handlePDFExport = () => {
+    try {
+      const doc = new jsPDF();
+      const headers = columns.map((col) => col.header);
+      
+      const tableData = filteredData.map((row) => {
+        return columns.map((col) => {
+          let val = getNestedValue(row, col.key as string);
+          if (val === null || val === undefined) val = "";
+          return String(val);
+        });
+      });
+
+      autoTable(doc, {
+        head: [headers],
+        body: tableData,
+        theme: 'grid',
+        styles: { fontSize: 8 },
+        headStyles: { fillColor: [63, 63, 70], textColor: 255 }, // matches card header color
+        margin: { top: 20 },
+      });
+
+      doc.save("table_export.pdf");
+    } catch (err) {
+      console.error("PDF Export failed", err);
+      alert("Failed to export PDF. Please check console.");
+    }
+  };
+
   const handleCSVExport = () => {
     const headers = columns.map(c => c.header).join(",");
     const csvData = filteredData.map(row => {
@@ -147,16 +178,16 @@ export function DataTable<T extends { id: string | number }>({
   };
 
   return (
-    <div className="glass-card overflow-hidden">
+    <div className="bg-card border border-border/80 shadow-md rounded-2xl overflow-hidden transition-shadow hover:shadow-lg">
       {/* Toolbar */}
-      <div className="p-4 border-b border-border/50 flex flex-col sm:flex-row gap-4 justify-between">
+      <div className="p-4 border-b border-border flex flex-col sm:flex-row gap-4 justify-between">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
             placeholder={searchPlaceholder}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="pl-9 bg-background/50"
+            className="pl-9 bg-background/50 h-9"
           />
         </div>
         <div className="flex items-center gap-2">
@@ -164,7 +195,7 @@ export function DataTable<T extends { id: string | number }>({
             <Button 
               variant={showFilters ? "default" : "outline"} 
               size="sm" 
-              className="gap-2"
+              className="gap-2 h-9"
               onClick={() => setShowFilters(!showFilters)}
             >
               <SlidersHorizontal className="w-4 h-4" />
@@ -174,7 +205,7 @@ export function DataTable<T extends { id: string | number }>({
           {showExport && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-2">
+                <Button variant="outline" size="sm" className="gap-2 h-9">
                   <Download className="w-4 h-4" />
                   <span className="hidden sm:inline">Export</span>
                 </Button>
@@ -189,10 +220,7 @@ export function DataTable<T extends { id: string | number }>({
                 }}>
                   Export as Excel/CSV
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => {
-                  alert("PDF export functionality will be integrated with a backend PDF generator.");
-                  window.print();
-                }}>
+                <DropdownMenuItem onClick={handlePDFExport}>
                   Export as PDF
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -208,9 +236,9 @@ export function DataTable<T extends { id: string | number }>({
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden border-b border-border/50"
+            className="overflow-hidden border-b border-border"
           >
-            <div className="p-4 bg-muted/10">
+            <div className="p-4 bg-muted/30">
               {filterContent}
             </div>
           </motion.div>
@@ -218,19 +246,19 @@ export function DataTable<T extends { id: string | number }>({
       </AnimatePresence>
 
       {/* Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full">
+      <div className="overflow-x-auto relative min-h-[300px]">
+        <table className="w-full text-sm">
           <thead>
-            <tr className="bg-muted/50">
+            <tr className="bg-background/80 backdrop-blur-md border-b border-border sticky top-0 z-20 shadow-sm">
               {columns.map((col) => (
                 <th
                   key={String(col.key)}
-                  className={`px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground ${col.className || ""}`}
+                  className={`px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground ${col.className || ""}`}
                 >
                   {col.sortable !== false ? (
                     <button
                       onClick={() => handleSort(String(col.key))}
-                      className="flex items-center gap-2 hover:text-foreground transition-colors"
+                      className="flex items-center gap-2 hover:text-foreground transition-colors uppercase"
                     >
                       {col.header}
                       {getSortIcon(String(col.key))}
@@ -241,25 +269,28 @@ export function DataTable<T extends { id: string | number }>({
                 </th>
               ))}
               {(onView || onEdit || onDelete) && (
-                <th className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <th className="px-4 py-3 text-right text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   Actions
                 </th>
               )}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border/50">
-            {paginatedData.map((row, index) => (
-              <motion.tr
-                key={row.id}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.03 }}
-                className="table-row-hover"
-              >
+          <tbody className="divide-y divide-border">
+            <AnimatePresence mode="popLayout">
+              {paginatedData.map((row, index) => (
+                <motion.tr
+                  layout
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                  transition={{ duration: 0.2, delay: Math.min(index * 0.03, 0.3) }}
+                  key={row.id ? String(row.id) : `row-${index}`}
+                  className="hover:bg-muted/30 transition-colors group"
+                >
                 {columns.map((col) => (
                   <td
                     key={String(col.key)}
-                    className={`px-4 py-4 text-sm ${col.className || ""}`}
+                    className={`px-4 py-3 align-middle ${col.className || ""}`}
                   >
                     {col.render
                       ? col.render(getNestedValue(row, col.key as string), row)
@@ -304,6 +335,7 @@ export function DataTable<T extends { id: string | number }>({
                 )}
               </motion.tr>
             ))}
+            </AnimatePresence>
           </tbody>
         </table>
 

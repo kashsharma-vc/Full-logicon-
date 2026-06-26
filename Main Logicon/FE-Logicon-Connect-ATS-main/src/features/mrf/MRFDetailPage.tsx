@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import axios from 'axios'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
@@ -696,12 +696,16 @@ export function MRFDetailPage() {
           <p className="text-sm font-semibold text-app-text">Details</p>
           <dl className="mt-3 grid gap-2 text-sm">
             <div className="flex items-center justify-between gap-3">
-              <dt className="text-app-subtle">Requested by</dt>
-              <dd className="font-mono text-xs text-app-secondary">User #{row.requested_by}</dd>
+              <dt className="text-app-subtle">Raised by</dt>
+              <dd className="max-w-[60%] text-right font-medium text-app-text">
+                {row.requested_by_name ? row.requested_by_name : `User #${row.requested_by}`}
+              </dd>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <dt className="text-app-subtle">Requested by type</dt>
-              <dd className="font-medium text-app-text">{row.requested_by_type}</dd>
+              <dt className="text-app-subtle">Source / Channel</dt>
+              <dd className="font-medium text-app-text">
+                {row.requested_by_type === 'client' ? 'Client Portal' : 'Internal Ops'}
+              </dd>
             </div>
             <div className="flex items-center justify-between gap-3">
               <dt className="text-app-subtle">MRF type</dt>
@@ -773,6 +777,12 @@ export function MRFDetailPage() {
               <dt className="text-app-subtle">Rejected</dt>
               <dd className="text-xs text-app-secondary">{row.rejected_at ? new Date(row.rejected_at).toLocaleString() : '-'}</dd>
             </div>
+            {row.workflow_resolved_by_name ? (
+              <div className="flex items-center justify-between gap-3 border-t border-app-border pt-2">
+                <dt className="text-app-subtle shrink-0">Closed by</dt>
+                <dd className="max-w-[60%] text-right font-medium text-app-text">{row.workflow_resolved_by_name}</dd>
+              </div>
+            ) : null}
           </dl>
         </div>
       </div>

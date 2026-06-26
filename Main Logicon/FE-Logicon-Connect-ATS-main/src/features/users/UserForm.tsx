@@ -1,9 +1,11 @@
-﻿import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
+import { Badge } from '@/components/ui/Badge'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { ErrorState } from '@/components/ui/ErrorState'
-import { Badge } from '@/components/ui/Badge'
 import { userTypeLabel, type UserType } from '@/features/users/types'
+import { listDepartments, departmentToFormOption, type DepartmentOption } from '@/api/departments'
+import { useEffect } from 'react'
 
 export type UserFormMode = 'create' | 'edit'
 
@@ -17,6 +19,7 @@ export interface UserFormValues {
   user_type: UserType
   is_active: boolean
   is_invited: boolean
+  department: number | null
   password: string
 }
 
@@ -31,7 +34,7 @@ export interface UserFormProps {
 }
 
 function validateEmail(email: string): string | null {
-  if (!email.trim()) return null
+  if (!email.trim()) return 'Email is required for the invite link.'
   const ok = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
   return ok ? null : 'Enter a valid email address.'
 }
@@ -53,10 +56,32 @@ export function UserForm({
     phone_number: initialValues?.phone_number ?? '',
     employee_code: initialValues?.employee_code ?? '',
     user_type: (initialValues?.user_type as UserType) ?? 'internal',
+    department: initialValues?.department ?? null,
     is_active: initialValues?.is_active ?? true,
     is_invited: initialValues?.is_invited ?? false,
     password: '',
   }))
+
+  const [departments, setDepartments] = useState<DepartmentOption[]>([])
+  const [loadingDepts, setLoadingDepts] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoadingDepts(true)
+    listDepartments({ is_active: true, page: 1 })
+      .then((res) => {
+        if (!cancelled) {
+          setDepartments(res.items.map(departmentToFormOption))
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingDepts(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const emailError = useMemo(() => validateEmail(values.email), [values.email])
   const usernameError = useMemo(() => {
@@ -76,17 +101,6 @@ export function UserForm({
     await onSubmit(values)
   }
 
-  const passwordNote =
-    mode === 'create' ? (
-      values.password.trim() ? (
-        <p className="text-xs text-app-subtle">Password will be set for this user.</p>
-      ) : (
-        <p className="text-xs text-status-warning">
-          Password is blank. The backend will create this user with an <span className="font-medium">unusable</span>{' '}
-          password (they cannot sign in until it's set/reset).
-        </p>
-      )
-    ) : null
 
   return (
     <form id={formId} onSubmit={handleSubmit} className="space-y-4">
@@ -139,6 +153,7 @@ export function UserForm({
         onChange={(e) => setValues((v) => ({ ...v, email: e.target.value }))}
         error={emailError ?? fieldErrors.email}
         disabled={submitting}
+        required
       />
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -176,6 +191,25 @@ export function UserForm({
       </Select>
       {fieldErrors.user_type ? <p className="text-sm text-status-danger">{fieldErrors.user_type}</p> : null}
 
+      {values.user_type === 'internal' && (
+        <Select
+          id="department"
+          name="department"
+          label="Department"
+          value={values.department === null ? '' : String(values.department)}
+          onChange={(e) => setValues((v) => ({ ...v, department: e.target.value ? Number(e.target.value) : null }))}
+          disabled={submitting || loadingDepts}
+        >
+          <option value="">-- No Department --</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.label} {d.scopeLabel && d.scopeLabel !== 'Org' ? `[${d.scopeLabel}]` : ''}
+            </option>
+          ))}
+        </Select>
+      )}
+      {fieldErrors.department ? <p className="text-sm text-status-danger">{fieldErrors.department}</p> : null}
+
       <div className="flex flex-wrap gap-2">
         <label className="flex items-center gap-2 text-sm text-app-secondary">
           <input
@@ -198,18 +232,11 @@ export function UserForm({
       </div>
 
       {mode === 'create' ? (
-        <div className="space-y-1">
-          <Input
-            id="password"
-            name="password"
-            label="Password (optional)"
-            type="password"
-            value={values.password}
-            onChange={(e) => setValues((v) => ({ ...v, password: e.target.value }))}
-            error={fieldErrors.password}
-            disabled={submitting}
-          />
-          {passwordNote}
+        <div className="rounded-panel border border-app-border bg-app-muted p-3 text-sm">
+          <p className="text-app-subtle">Password Setup</p>
+          <p className="mt-1 text-app-secondary">
+            An invite email will be automatically sent to the user's email address with a secure link to set their password.
+          </p>
         </div>
       ) : (
         <div className="rounded-panel border border-app-border bg-app-muted p-3 text-sm">

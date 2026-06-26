@@ -76,6 +76,18 @@ class SiteVisitFormTemplate(models.Model):
     def __str__(self):
         return self.name
 
+class MOMFormTemplate(models.Model):
+    name = models.CharField(max_length=255)
+    schema = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    is_active = models.BooleanField(default=True)
+    is_global = models.BooleanField(default=True)
+    client_type = models.CharField(max_length=255, null=True, blank=True)
+
+    def __str__(self):
+        return self.name
+
 class AuditLog(models.Model):
     EVENT_TYPES = (
         ('CHECK_IN', 'Check-In'),
@@ -115,6 +127,7 @@ class AdHocMeeting(models.Model):
         ('Upcoming', 'Upcoming'),
         ('In Progress', 'In Progress'),
         ('Completed', 'Completed'),
+        ('Pending MOM', 'Pending MOM'),
         ('Closed', 'Closed'),
         ('Delayed', 'Delayed')
     )
@@ -146,9 +159,41 @@ class AdHocMeeting(models.Model):
     end_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     
     photo = models.ImageField(upload_to='meeting_photos/', null=True, blank=True)
+    report_data = models.JSONField(null=True, blank=True)
     
     class Meta:
         ordering = ['-date', '-time']
 
     def __str__(self):
         return f"{self.meeting_title} - {self.client_name}"
+
+class FormTemplate(models.Model):
+    name = models.CharField(max_length=255)
+    form_type = models.CharField(max_length=100, unique=True, help_text="A unique slug for this form (e.g., site_visit)")
+    schema = models.JSONField(default=list, help_text="The JSON array defining the form fields")
+    is_active = models.BooleanField(default=True)
+    is_global = models.BooleanField(default=True, help_text="If true, available to all employees. If false, only available to assigned_employees.")
+    assigned_employees = models.ManyToManyField(User, blank=True, related_name='assigned_forms')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.name} Schema"
+
+
+class TrackingConfiguration(models.Model):
+    """
+    Global settings for the Field Tracking application.
+    """
+    idle_threshold = models.IntegerField(default=15, help_text="Alert when employee is idle beyond this duration (minutes)")
+    geo_fence_radius = models.IntegerField(default=50, help_text="Default boundary radius for zones (meters)")
+    auto_refresh_rate = models.IntegerField(default=30, help_text="How often live tracking data updates (seconds)")
+    default_map_theme = models.CharField(max_length=50, default='logicon-light')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Tracking Configuration"
+        verbose_name_plural = "Tracking Configurations"
+
+    def __str__(self):
+        return "Global Tracking Configuration"

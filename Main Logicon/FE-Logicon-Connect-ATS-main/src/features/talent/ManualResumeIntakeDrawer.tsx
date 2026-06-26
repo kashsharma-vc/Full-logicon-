@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/Button'
 import { Drawer } from '@/components/ui/Drawer'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { Input } from '@/components/ui/Input'
+import { Select } from '@/components/ui/Select'
 import type { ManualResumeIntakeResponse } from '@/features/talent/types'
 
 function formatFileSize(bytes: number): string {
@@ -107,7 +108,9 @@ export function ManualResumeIntakeDrawer({
   const [lastName, setLastName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
+  const [source, setSource] = useState('manual')
   const [currentRole, setCurrentRole] = useState('')
+  const [collarType, setCollarType] = useState('')
   const [currentLocation, setCurrentLocation] = useState('')
   const [totalExp, setTotalExp] = useState('')
   const [skills, setSkills] = useState('')
@@ -121,7 +124,9 @@ export function ManualResumeIntakeDrawer({
     setLastName('')
     setPhone('')
     setEmail('')
+    setSource('manual')
     setCurrentRole('')
+    setCollarType('')
     setCurrentLocation('')
     setTotalExp('')
     setSkills('')
@@ -160,7 +165,9 @@ export function ManualResumeIntakeDrawer({
     fd.append('last_name', lastName.trim())
     fd.append('phone', phone.trim())
     fd.append('email', email.trim())
+    fd.append('source', source)
     fd.append('current_role', currentRole.trim())
+    if (collarType) fd.append('collar_type', collarType)
     fd.append('current_location', currentLocation.trim())
     if (totalExp.trim()) fd.append('total_experience_years', totalExp.trim())
     fd.append('skills', skills.trim())
@@ -319,6 +326,20 @@ export function ManualResumeIntakeDrawer({
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="john.doe@example.com"
                 />
+                <Select
+                  id="mri_source"
+                  label="Source"
+                  value={source}
+                  onChange={(e) => setSource(e.target.value)}
+                >
+                  <option value="manual">Manual</option>
+                  <option value="linkedin">LinkedIn</option>
+                  <option value="naukri">Naukri</option>
+                  <option value="referral">Reference</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="portal">Portal</option>
+                  <option value="other">Other</option>
+                </Select>
               </div>
             </FormSection>
 
@@ -332,6 +353,18 @@ export function ManualResumeIntakeDrawer({
                   onChange={(e) => setCurrentRole(e.target.value)}
                   placeholder="e.g. Housekeeping Associate"
                 />
+                <Select
+                  id="mri_collar_type"
+                  label="Collar type"
+                  value={collarType}
+                  onChange={(e) => setCollarType(e.target.value)}
+                >
+                  <option value="">Select collar type</option>
+                  <option value="white_collar">White Collar</option>
+                  <option value="blue_collar">Blue Collar</option>
+                </Select>
+              </div>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <Input
                   id="mri_exp"
                   label="Experience (years)"
@@ -340,8 +373,6 @@ export function ManualResumeIntakeDrawer({
                   onChange={(e) => setTotalExp(e.target.value)}
                   placeholder="e.g. 2"
                 />
-              </div>
-              <div className="mt-4">
                 <Input
                   id="mri_loc"
                   label="Current location"

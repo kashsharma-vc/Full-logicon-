@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { ReportViewModal } from "@/components/tracking/ReportViewModal";
 import { format } from "date-fns";
 import { Input } from "@/components/ui/input";
-import { ArrowLeft, UserCircle, Briefcase, Building2, MapPin, Calendar, Activity, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, UserCircle, Briefcase, Building2, MapPin, Calendar, Activity, CheckCircle2, TrendingUp } from "lucide-react";
+import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, ResponsiveContainer } from "recharts";
 export default function EmployeeProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -22,29 +23,34 @@ export default function EmployeeProfile() {
   const [timelineData, setTimelineData] = useState<any[]>([]);
   const [selectedActivity, setSelectedActivity] = useState<any>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [analytics, setAnalytics] = useState<any>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
   }, [isDark]);
 
   useEffect(() => {
-    const fetchProfile = async () => {
+    const fetchProfileAndAnalytics = async () => {
       setLoading(true);
       try {
-        const data = await apiClient.get(`/field-tracking/admin/employees/${id}/profile/`);
-        if (data && !data.error) {
-          setProfile(data);
+        const [profileData, analyticsData] = await Promise.all([
+          apiClient.get(`/field-tracking/admin/employees/${id}/profile/`),
+          apiClient.get(`/field-tracking/analytics/employee/${id}/`)
+        ]);
+        if (profileData && !profileData.error) {
+          setProfile(profileData);
+        }
+        if (analyticsData && !analyticsData.error) {
+          setAnalytics(analyticsData);
         }
       } catch (err) {
-        console.error("Failed to fetch employee profile", err);
+        console.error("Failed to fetch employee data", err);
       } finally {
         setLoading(false);
       }
     };
     if (id) {
-    };
-    if (id) {
-      fetchProfile();
+      fetchProfileAndAnalytics();
     }
   }, [id]);
 
@@ -143,6 +149,67 @@ export default function EmployeeProfile() {
                   </Card>
                 </div>
 
+                {/* Analytics Dashboard */}
+                {analytics && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <Card className="glass-card">
+                      <CardHeader>
+                        <CardTitle className="text-lg flex items-center gap-2">
+                          <TrendingUp className="w-5 h-5 text-primary" /> Monthly Trend
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="h-[250px] w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={analytics.monthly_trend}>
+                              <XAxis dataKey="month" stroke="#888888" fontSize={12} tickLine={false} axisLine={false} />
+                              <YAxis stroke="#888888" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(value) => `${value}`} />
+                              <RechartsTooltip cursor={{fill: 'rgba(0,0,0,0.05)'}} contentStyle={{borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)'}} />
+                              <Bar dataKey="meetings" fill="var(--theme-primary, #3b82f6)" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </CardContent>
+                    </Card>
+
+                    <Card className="glass-card">
+                      <CardHeader>
+                        <CardTitle className="text-lg flex items-center gap-2">
+                          <Activity className="w-5 h-5 text-emerald-500" /> Meeting Status Breakdown
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="h-[250px] w-full flex items-center justify-center">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie
+                                data={analytics.status_distribution}
+                                cx="50%"
+                                cy="50%"
+                                innerRadius={60}
+                                outerRadius={90}
+                                paddingAngle={5}
+                                dataKey="value"
+                              >
+                                {analytics.status_distribution.map((entry: any, index: number) => {
+                                  const colors = ['#10b981', '#f59e0b', '#64748b'];
+                                  return <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />;
+                                })}
+                              </Pie>
+                              <RechartsTooltip contentStyle={{borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)'}} />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <div className="flex justify-center gap-6 mt-2">
+                          <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-[#10b981]"></div><span className="text-sm">Closed</span></div>
+                          <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-[#f59e0b]"></div><span className="text-sm">Pending MOM</span></div>
+                          <div className="flex items-center gap-2"><div className="w-3 h-3 rounded-full bg-[#64748b]"></div><span className="text-sm">Other</span></div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                )}
+
                 {/* Recent Visits Timeline */}
                 <Card className="glass-card">
                   <CardHeader className="flex flex-row items-center justify-between space-y-0">
@@ -215,6 +282,7 @@ export default function EmployeeProfile() {
             onClose={() => setIsModalOpen(false)}
             reportData={selectedActivity.report_data || {}}
             siteName={selectedActivity.site_name || "Site"}
+            reportType={selectedActivity.report_type || (selectedActivity.type === 'Meeting' ? 'meeting' : 'visit')}
           />
         )}
       </div>

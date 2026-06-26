@@ -144,7 +144,7 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.AllowAny', # Allows frontend to read data without auth for now
     ],
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'core.authentication.SharedJWTAuthentication',
     ),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DATE_INPUT_FORMATS': ['%d-%m-%Y', '%Y-%m-%d', 'iso-8601'],

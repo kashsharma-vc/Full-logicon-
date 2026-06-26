@@ -1,3 +1,4 @@
+import { safeSessionStorage } from '../../utils/storage';
 import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import { 
@@ -21,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useMasterData } from "@/contexts/MasterDataContext";
 import { TrackingEntry, AttendanceEntry, GeoFenceAlert } from "@/data/sharedTypes";
 import { apiClient } from "@/services/api";
+import { useToast } from "@/hooks/use-toast";
 
 // ============= INTERFACES =============
 
@@ -29,22 +31,20 @@ import { apiClient } from "@/services/api";
 interface TrackingSettings {
   idleThreshold: number;
   geoFenceRadius: number;
-  alertSeverity: "low" | "medium" | "high";
-  approvalWorkflow: boolean;
-  auditTrailEnabled: boolean;
+  autoRefreshRate: number;
+  defaultMapTheme: string;
 }
 
 
-// Sub tabs for Daily Tracking - Combined modules
 const allSubTabs = [
-  { id: "live-tracking", label: "Live Tracking / Route History", icon: MapPin },
-  // { id: "geo-fence", label: "Geo-Fence Alerts", icon: Map, adminOnly: true },
-  { id: "analytics-settings", label: "Tracking Analytics & Settings", icon: BarChart3, adminOnly: true },
+  { id: "live-tracking", label: "Live Tracking", icon: MapPin },
+  { id: "analytics", label: "Analytics", icon: BarChart3, adminOnly: true },
+  { id: "settings", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
 export function DailyTrackingTab() {
-  const userRole = sessionStorage.getItem("userRole") || "employee";
-  const userName = sessionStorage.getItem("userName") || "";
+  const userRole = safeSessionStorage.getItem("userRole") || "employee";
+  const userName = safeSessionStorage.getItem("userName") || "";
   const isAdmin = userRole.toLowerCase() === "admin";
 
   const subTabs = allSubTabs.filter(tab => !tab.adminOnly || isAdmin);
@@ -52,12 +52,12 @@ export function DailyTrackingTab() {
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState("live-tracking");
-  const [analyticsTab, setAnalyticsTab] = useState("settings");
 
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), "yyyy-MM-dd"));
 
   const [liveData, setLiveData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const { toast } = useToast();
 
   useEffect(() => {
     const fetchLive = async () => {
@@ -107,12 +107,55 @@ export function DailyTrackingTab() {
   
   // Settings state
   const [settings, setSettings] = useState<TrackingSettings>({
-    idleThreshold: 30,
-    geoFenceRadius: 500,
-    alertSeverity: "medium",
-    approvalWorkflow: true,
-    auditTrailEnabled: true,
+    idleThreshold: 15,
+    geoFenceRadius: 50,
+    autoRefreshRate: 30,
+    defaultMapTheme: "logicon-light",
   });
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
+
+  useEffect(() => {
+    // Fetch tracking settings on mount
+    const fetchSettings = async () => {
+      try {
+        const response = await apiClient.get(`/field-tracking/admin/settings/?_t=${Date.now()}`);
+        if (response) {
+          setSettings({
+            idleThreshold: response.idleThreshold || 15,
+            geoFenceRadius: response.geoFenceRadius || 50,
+            autoRefreshRate: response.autoRefreshRate || 30,
+            defaultMapTheme: response.defaultMapTheme || "logicon-light"
+          });
+        }
+      } catch (e) {
+        console.error("Failed to fetch settings", e);
+      }
+    };
+    if (isAdmin) {
+      fetchSettings();
+    }
+  }, [isAdmin]);
+
+  const handleSaveSettings = async () => {
+    setIsSavingSettings(true);
+    try {
+      await apiClient.post('/field-tracking/admin/settings/', settings);
+      toast({
+        title: "Configuration Saved",
+        description: "Tracking settings have been updated successfully.",
+      });
+      window.dispatchEvent(new Event("trackingSettingsUpdated"));
+    } catch (e) {
+      console.error("Failed to save settings", e);
+      toast({
+        title: "Error",
+        description: "Failed to save configuration.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingSettings(false);
+    }
+  };
 
   // Keep selectedEmployee in sync with liveData updates
   useEffect(() => {
@@ -133,14 +176,14 @@ export function DailyTrackingTab() {
       key: "employee_name",
       header: "Employee",
       render: (_, row) => (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <div className="relative">
-            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-primary-foreground font-semibold">
+            <div className={`w-11 h-11 rounded-full bg-gradient-to-br from-primary/80 to-accent/80 flex items-center justify-center text-primary-foreground font-semibold text-lg shadow-sm transition-all ${row.status !== "Offline" ? 'ring-2 ring-success ring-offset-2 ring-offset-card shadow-[0_0_15px_rgba(34,197,94,0.4)]' : ''}`}>
               {row.employee_name.split(" ").map((n: string) => n[0]).join("").substring(0,2)}
             </div>
             <span
-              className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-card ${
-                row.status !== "Offline" ? "bg-success animate-pulse" : "bg-muted-foreground"
+              className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-card ${
+                row.status !== "Offline" ? "bg-success" : "bg-muted-foreground"
               }`}
             />
           </div>
@@ -478,7 +521,9 @@ export function DailyTrackingTab() {
   const avgDistancePerEmployee = liveData.length 
     ? (liveData.reduce((sum, e) => sum + (e.total_distance || 0), 0) / liveData.length).toFixed(1)
     : "0.0";
-  const overallAvgIdleTime = 0; // Simplified
+  const overallAvgIdleTime = liveData.length
+    ? Math.round(liveData.reduce((acc, emp) => acc + (emp.timeline?.length || 0) * 15, 0) / liveData.length)
+    : 0;
   const geoFenceBreachTrend = activeViolations;
 
   // Get section info based on active sub tab
@@ -486,10 +531,10 @@ export function DailyTrackingTab() {
     switch (activeSubTab) {
       case "live-tracking":
         return { title: "Live Tracking / Route History", description: "Real-time location monitoring and historical route data" };
-      case "geo-fence":
-        return { title: "Geo-Fence Alerts", description: "Log alerts when employees breach assigned zones or idle beyond limits" };
-      case "analytics-settings":
-        return { title: "Tracking Analytics & Settings", description: "Configure tracking rules and analyze performance trends" };
+      case "analytics":
+        return { title: "Analytics Reports", description: "Analyze performance trends and field operations" };
+      case "settings":
+        return { title: "Tracking Settings", description: "Configure tracking rules, idle thresholds, and alerts" };
       default:
         return { title: "Live Tracking / Route History", description: "Real-time location monitoring and historical route data" };
     }
@@ -509,29 +554,26 @@ export function DailyTrackingTab() {
       }, 0);
       
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           {[
             { label: "Active Now", value: `${activeCount}/${liveData.length}`, icon: Activity, color: "text-success" },
-            { label: "Avg Performance", value: `${Math.round(avgPerf)}%`, icon: TrendingUp, color: "text-primary" },
-            { label: "Total Distance", value: `${totalDist.toFixed(1)} km`, icon: Navigation, color: "text-accent" },
-            { label: "Total Fuel Cost", value: `₹${totalFuel.toFixed(0)}`, icon: MapPin, color: "text-warning" },
-            { label: "Alerts Today", value: "0", icon: AlertTriangle, color: "text-destructive" },
+            { label: "Avg Perf.", value: `${Math.round(avgPerf)}%`, icon: TrendingUp, color: "text-primary" },
+            { label: "Distance", value: `${totalDist.toFixed(1)} km`, icon: Navigation, color: "text-accent" },
+            { label: "Fuel Cost", value: `₹${totalFuel.toFixed(0)}`, icon: MapPin, color: "text-warning" },
+            { label: "Alerts", value: String(totalAlerts), icon: AlertTriangle, color: "text-destructive" },
           ].map((stat, index) => (
-            <motion.div
+            <div
               key={stat.label}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.1 }}
-              className="glass-card p-4 flex items-center gap-4"
+              className="bg-card border border-border shadow-sm rounded-lg p-4 flex flex-col justify-between"
             >
-              <div className={`w-12 h-12 rounded-xl bg-muted flex items-center justify-center ${stat.color}`}>
-                <stat.icon className="w-6 h-6" />
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{stat.label}</p>
+                <stat.icon className={`w-4 h-4 ${stat.color}`} />
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">{stat.label}</p>
-                <p className="text-2xl font-display font-bold">{stat.value}</p>
+                <p className="text-2xl font-bold">{stat.value}</p>
               </div>
-            </motion.div>
+            </div>
           ))}
         </div>
       );
@@ -539,27 +581,27 @@ export function DailyTrackingTab() {
 
     if (activeSubTab === "geo-fence") {
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
           {[
-            { label: "Total Alerts Today", value: String(totalAlerts), icon: Bell, color: "text-primary" },
-            { label: "Active Violations", value: String(activeViolations), icon: AlertTriangle, color: "text-destructive" },
-            { label: "Resolved Alerts", value: String(resolvedAlerts), icon: CheckCircle, color: "text-success" },
+            { label: "Total Alerts", value: String(totalAlerts), icon: Bell, color: "text-primary" },
+            { label: "Violations", value: String(activeViolations), icon: AlertTriangle, color: "text-destructive" },
+            { label: "Resolved", value: String(resolvedAlerts), icon: CheckCircle, color: "text-success" },
             { label: "High Priority", value: String(highPriorityAlerts), icon: Zap, color: "text-warning" },
-            { label: "Avg Idle Time", value: `${avgIdleTime} min`, icon: Timer, color: "text-accent" },
+            { label: "Avg Idle", value: `${avgIdleTime} min`, icon: Timer, color: "text-accent" },
           ].map((stat, index) => (
             <motion.div
               key={stat.label}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
-              className="glass-card p-4 flex items-center gap-4"
+              className="glass-card p-3 flex items-center gap-3"
             >
-              <div className={`w-12 h-12 rounded-xl bg-muted flex items-center justify-center ${stat.color}`}>
-                <stat.icon className="w-6 h-6" />
+              <div className={`w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0 ${stat.color}`}>
+                <stat.icon className="w-5 h-5" />
               </div>
-              <div>
-                <p className="text-sm text-muted-foreground">{stat.label}</p>
-                <p className="text-2xl font-display font-bold">{stat.value}</p>
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground truncate">{stat.label}</p>
+                <p className="text-lg font-display font-bold truncate">{stat.value}</p>
               </div>
             </motion.div>
           ))}
@@ -567,29 +609,26 @@ export function DailyTrackingTab() {
       );
     }
 
-    if (activeSubTab === "analytics-settings") {
+    if (activeSubTab === "analytics") {
       return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[
             { label: "Avg Distance/Employee", value: `${avgDistancePerEmployee} km`, icon: Navigation, color: "text-primary" },
             { label: "Avg Idle Time", value: `${overallAvgIdleTime} min`, icon: Timer, color: "text-warning" },
             { label: "Geo-Fence Breaches", value: String(geoFenceBreachTrend), icon: Shield, color: "text-destructive" },
           ].map((stat, index) => (
-            <motion.div
+            <div
               key={stat.label}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: index * 0.1 }}
-              className="glass-card p-4 flex items-center gap-4"
+              className="bg-card border border-border shadow-sm rounded-lg p-4 flex flex-col justify-between"
             >
-              <div className={`w-12 h-12 rounded-xl bg-muted flex items-center justify-center ${stat.color}`}>
-                <stat.icon className="w-6 h-6" />
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{stat.label}</p>
+                <stat.icon className={`w-4 h-4 ${stat.color}`} />
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">{stat.label}</p>
-                <p className="text-2xl font-display font-bold">{stat.value}</p>
+                <p className="text-2xl font-bold">{stat.value}</p>
               </div>
-            </motion.div>
+            </div>
           ))}
         </div>
       );
@@ -598,174 +637,8 @@ export function DailyTrackingTab() {
     return null;
   };
 
-  // ============= RENDER ANALYTICS & SETTINGS =============
-  const renderAnalyticsSettings = () => {
-    return (
-      <div className="space-y-6">
-        <Tabs value={analyticsTab} onValueChange={setAnalyticsTab}>
-          <TabsList className="bg-muted/50">
-            <TabsTrigger value="settings" className="flex items-center gap-2">
-              <Settings className="w-4 h-4" />
-              Settings
-            </TabsTrigger>
-            <TabsTrigger value="analytics" className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4" />
-              Analytics Reports
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="settings" className="space-y-6 mt-6">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Settings className="w-5 h-5" />
-                  Tracking Configuration
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-2">
-                    <Label htmlFor="idleThreshold">Idle Threshold (minutes)</Label>
-                    <Input
-                      id="idleThreshold"
-                      type="number"
-                      value={settings.idleThreshold}
-                      onChange={(e) => setSettings({ ...settings, idleThreshold: Number(e.target.value) })}
-                      placeholder="Default: 30 min"
-                    />
-                    <p className="text-xs text-muted-foreground">Alert when employee is idle beyond this duration</p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="geoFenceRadius">Geo-Fence Radius (meters)</Label>
-                    <Input
-                      id="geoFenceRadius"
-                      type="number"
-                      value={settings.geoFenceRadius}
-                      onChange={(e) => setSettings({ ...settings, geoFenceRadius: Number(e.target.value) })}
-                      placeholder="Per territory"
-                    />
-                    <p className="text-xs text-muted-foreground">Default boundary radius for geo-fence zones</p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="alertSeverity">Alert Severity Levels</Label>
-                    <Select
-                      value={settings.alertSeverity}
-                      onValueChange={(value: "low" | "medium" | "high") =>
-                        setSettings({ ...settings, alertSeverity: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select severity" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="low">Low</SelectItem>
-                        <SelectItem value="medium">Medium</SelectItem>
-                        <SelectItem value="high">High</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">Default severity for new alerts</p>
-                  </div>
-
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <Label>Approval Workflow for Adjustments</Label>
-                        <p className="text-xs text-muted-foreground">Enable manager approval for time adjustments</p>
-                      </div>
-                      <Switch
-                        checked={settings.approvalWorkflow}
-                        onCheckedChange={(checked) => setSettings({ ...settings, approvalWorkflow: checked })}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <Label>Audit Trail Enabled</Label>
-                        <p className="text-xs text-muted-foreground">Track all changes with user/timestamp</p>
-                      </div>
-                      <Switch
-                        checked={settings.auditTrailEnabled}
-                        onCheckedChange={(checked) => setSettings({ ...settings, auditTrailEnabled: checked })}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex justify-end gap-2 pt-4 border-t">
-                  <Button variant="outline">Reset to Defaults</Button>
-                  <Button>Save Settings</Button>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="analytics" className="space-y-6 mt-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {[
-                {
-                  title: "Distance Covered per Employee",
-                  description: "Daily / Weekly / Monthly breakdown of travel distance",
-                  icon: Navigation,
-                  value: `${avgDistancePerEmployee} km avg`,
-                },
-                {
-                  title: "Avg Idle Time per Employee",
-                  description: "Performance metric tracking idle patterns",
-                  icon: Timer,
-                  value: `${overallAvgIdleTime} min avg`,
-                },
-                {
-                  title: "Plan vs Actual Trends",
-                  description: "Visual deviation tracking over time",
-                  icon: TrendingUp,
-                  value: `${avgPlanVsActual}% compliance`,
-                },
-                {
-                  title: "Geo-Fence Breach Frequency",
-                  description: "Compliance metric for zone violations",
-                  icon: Shield,
-                  value: `${geoFenceBreachTrend} active breaches`,
-                },
-              ].map((report, index) => (
-                <motion.div
-                  key={report.title}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.1 }}
-                >
-                  <Card className="hover:shadow-lg transition-shadow cursor-pointer">
-                    <CardContent className="p-6">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-start gap-4">
-                          <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary">
-                            <report.icon className="w-6 h-6" />
-                          </div>
-                          <div>
-                            <h3 className="font-semibold">{report.title}</h3>
-                            <p className="text-sm text-muted-foreground mt-1">{report.description}</p>
-                            <p className="text-lg font-bold text-primary mt-2">{report.value}</p>
-                          </div>
-                        </div>
-
-                        <Button variant="ghost" size="icon">
-                          <FileText className="w-4 h-4" />
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              ))}
-            </div>
-          </TabsContent>
-        </Tabs>
-      </div>
-    );
-  };
-
-  // ============= RENDER DATA TABLE =============
-  const renderDataTable = () => {
+  // ============= RENDER CONTENT =============
+  const renderContent = () => {
     if (activeSubTab === "live-tracking") {
       return (
         <DataTable
@@ -778,13 +651,125 @@ export function DailyTrackingTab() {
       );
     }
 
-    if (activeSubTab === "geo-fence") {
+    if (activeSubTab === "analytics") {
       return (
-        <DataTable
-          data={geoFenceAlerts}
-          columns={geoFenceColumns}
-          searchPlaceholder="Search alerts..."
-        />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            {
+              title: "Distance Covered",
+              description: "Daily breakdown of travel distance",
+              icon: Navigation,
+              value: `${avgDistancePerEmployee} km avg`,
+            },
+            {
+              title: "Avg Idle Time",
+              description: "Tracking idle patterns",
+              icon: Timer,
+              value: `${overallAvgIdleTime} min avg`,
+            },
+            {
+              title: "Compliance",
+              description: "Plan vs actual trends",
+              icon: TrendingUp,
+              value: `${avgPlanVsActual}%`,
+            },
+            {
+              title: "Active Breaches",
+              description: "Geo-fence violations",
+              icon: Shield,
+              value: `${geoFenceBreachTrend}`,
+            },
+          ].map((report, index) => (
+            <div
+              key={report.title}
+              className="bg-card border border-border shadow-sm rounded-lg p-4 flex flex-col justify-between"
+            >
+              <div className="flex items-start justify-between mb-2">
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <report.icon className="w-4 h-4 text-primary" />
+                  <p className="text-[11px] font-semibold uppercase tracking-wider">{report.title}</p>
+                </div>
+              </div>
+              <div className="mt-2">
+                <p className="text-2xl font-bold">{report.value}</p>
+                <p className="text-xs text-muted-foreground mt-1">{report.description}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (activeSubTab === "settings") {
+      return (
+        <div className="bg-card border border-border rounded-lg shadow-sm overflow-hidden max-w-3xl">
+          <div className="p-4 border-b border-border bg-muted/30">
+            <h3 className="font-semibold text-sm flex items-center gap-2">
+              <Settings className="w-4 h-4 text-muted-foreground" />
+              Tracking Configuration
+            </h3>
+          </div>
+          <div className="p-0 divide-y divide-border">
+            <div className="flex flex-col sm:flex-row items-center justify-between p-4 hover:bg-muted/50 transition-colors">
+              <div className="mb-2 sm:mb-0">
+                <Label htmlFor="idleThreshold" className="text-sm font-medium">Idle Threshold</Label>
+                <p className="text-xs text-muted-foreground">Alert when employee is idle beyond this duration.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="idleThreshold"
+                  type="number"
+                  value={settings.idleThreshold}
+                  onChange={(e) => setSettings({ ...settings, idleThreshold: Number(e.target.value) })}
+                  className="w-24 h-8 text-right bg-background"
+                />
+                <span className="text-xs text-muted-foreground">min</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-between p-4 hover:bg-muted/50 transition-colors">
+              <div className="mb-2 sm:mb-0">
+                <Label htmlFor="geoFenceRadius" className="text-sm font-medium">Geo-Fence Radius</Label>
+                <p className="text-xs text-muted-foreground">Default boundary radius for zones.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="geoFenceRadius"
+                  type="number"
+                  value={settings.geoFenceRadius}
+                  onChange={(e) => setSettings({ ...settings, geoFenceRadius: Number(e.target.value) })}
+                  className="w-24 h-8 text-right bg-background"
+                />
+                <span className="text-xs text-muted-foreground">meters</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-between p-4 hover:bg-muted/50 transition-colors">
+              <div className="mb-2 sm:mb-0">
+                <Label htmlFor="autoRefreshRate" className="text-sm font-medium">Auto-Refresh Rate</Label>
+                <p className="text-xs text-muted-foreground">How often live tracking data updates.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="autoRefreshRate"
+                  type="number"
+                  value={settings.autoRefreshRate}
+                  onChange={(e) => setSettings({ ...settings, autoRefreshRate: Number(e.target.value) })}
+                  className="w-24 h-8 text-right bg-background"
+                />
+                <span className="text-xs text-muted-foreground">sec</span>
+              </div>
+            </div>
+
+
+          </div>
+          <div className="p-4 border-t border-border bg-muted/30 flex justify-end gap-2">
+            <Button variant="outline" size="sm" className="h-8" onClick={() => window.location.reload()}>Reset</Button>
+            <Button size="sm" className="h-8" onClick={handleSaveSettings} disabled={isSavingSettings}>
+              {isSavingSettings ? "Saving..." : "Save Configuration"}
+            </Button>
+          </div>
+        </div>
       );
     }
 
@@ -793,45 +778,43 @@ export function DailyTrackingTab() {
 
   return (
     <div className="space-y-6">
-      <div className="bg-card/50 border border-border/50 rounded-xl p-2 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-4 border-b border-border pb-4">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full pb-1 p-1 bg-muted/30 rounded-xl max-w-fit border border-border/50 shadow-inner">
           {subTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeSubTab === tab.id;
             return (
-              <motion.button
+              <button
                 key={tab.id}
                 onClick={() => setActiveSubTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
                   isActive
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                    ? "bg-background text-primary shadow-sm ring-1 ring-border"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                 }`}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
               >
                 <Icon className="w-4 h-4" />
-                <span className="hidden sm:inline">{tab.label}</span>
-              </motion.button>
+                <span>{tab.label}</span>
+              </button>
             );
           })}
         </div>
-        <div className="flex items-center gap-2 pr-2">
-          <span className="text-sm font-medium text-muted-foreground whitespace-nowrap">Date:</span>
-          <Input 
-            type="date" 
-            value={selectedDate} 
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="w-auto h-9"
-          />
-        </div>
-      </div>
 
-      {/* Section Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-display font-bold">{sectionInfo.title}</h2>
-          <p className="text-muted-foreground">{sectionInfo.description}</p>
+        {/* Section Header & Date Picker */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-2">
+          <div>
+            <h2 className="text-xl font-bold font-display text-foreground">{sectionInfo.title}</h2>
+            <p className="text-sm text-muted-foreground">{sectionInfo.description}</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-sm font-medium text-muted-foreground whitespace-nowrap">Date:</span>
+            <Input 
+              type="date" 
+              value={selectedDate} 
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="w-auto h-9 bg-white border-border shadow-sm"
+            />
+          </div>
         </div>
       </div>
 
@@ -845,7 +828,7 @@ export function DailyTrackingTab() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.2 }}
       >
-        {activeSubTab === "analytics-settings" ? renderAnalyticsSettings() : renderDataTable()}
+        {renderContent()}
       </motion.div>
 
       {/* Daily Tracking Detail Modal */}

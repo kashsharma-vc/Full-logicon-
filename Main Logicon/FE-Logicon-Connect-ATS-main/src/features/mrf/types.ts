@@ -1,4 +1,4 @@
-﻿export type MRFType = 'new_hiring' | 'replacement' | 'headcount_increase' | 'rate_revision'
+export type MRFType = 'new_hiring' | 'replacement' | 'headcount_increase' | 'rate_revision'
 
 export type MRFStatus =
   | 'draft'
@@ -63,6 +63,10 @@ export interface MRFLineItemRow {
   is_over_approved_billing_rate?: boolean
   line_approved_amount?: string | null
   line_requested_amount?: string | null
+  internal_requested_monthly_gross?: string | null
+  internal_previous_employee_budget?: string | null
+  internal_budget_variance?: string | null
+  internal_budget_variance_reason?: string | null
 }
 
 export type MRFWorkflowStatus = 'not_started' | 'active' | 'approved' | 'rejected' | 'cancelled' | string
@@ -91,6 +95,7 @@ export interface MRFRow {
   org: number
   site: number
   requested_by: number
+  requested_by_name: string | null
   requested_by_type: RequestedByType
   mrf_type: MRFType | string
   status: MRFStatus | string
@@ -133,6 +138,7 @@ export interface MRFRow {
   workflow_current_assigned_user?: number | null
   workflow_current_assigned_user_name?: string | null
   workflow_current_department_name?: string | null
+  workflow_resolved_by_name?: string | null
   budget_plan?: number | null
   budget_plan_name?: string | null
   budget_plan_code?: string | null
@@ -198,6 +204,8 @@ export interface MRFLineItemWriteInput {
   budget_max?: number | null
   budget_plan?: number | null
   commercial_override_reason?: string
+  internal_requested_monthly_gross?: string | null
+  internal_budget_variance_reason?: string | null
 }
 
 // ─── Readiness (GET /api/mrf/requests/{id}/readiness/) ─────────────────────

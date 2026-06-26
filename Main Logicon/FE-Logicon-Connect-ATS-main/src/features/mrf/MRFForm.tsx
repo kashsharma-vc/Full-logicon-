@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { ErrorState } from '@/components/ui/ErrorState'
@@ -13,13 +13,12 @@ import {
 import type { MRFRow, MRFType, BillingType, RequestedByType, MRFWriteInput } from '@/features/mrf/types'
 import type { BudgetPlanRow } from '@/features/budgets/types'
 import { budgetNatureLabel, formatBudgetAmount } from '@/features/budgets/types'
-import { formatMoneyAmount } from '@/features/budgets/budgetDisplay'
+
 import {
   formatBudgetPlanOptionLabel,
   loadBillableBudgetOptionsForSite,
-  loadInternalHiringBudgetForDepartment,
 } from '@/features/budgets/budgetLookup'
-import { Spinner } from '@/components/ui/Spinner'
+
 import { isClientFacingUser } from '@/features/mrf/mrfClientMode'
 import { useAuthStore } from '@/features/auth/authStore'
 
@@ -264,56 +263,6 @@ export function MRFForm({
     }
   }, [canReadBudget, values.billing_type, values.site, selectedSite?.client])
 
-  // Strict internal hiring budget resolution for non-billable MRFs
-  const [internalBudget, setInternalBudget] = useState<BudgetPlanRow | null>(null)
-  const [internalBudgetLoading, setInternalBudgetLoading] = useState(false)
-  const [internalBudgetError, setInternalBudgetError] = useState<string | null>(null)
-
-  useEffect(() => {
-    // Only resolve for non-billable MRFs with a required department
-    if (!isNonBillable || !values.required_department) {
-      setInternalBudget(null)
-      setInternalBudgetError(null)
-      setInternalBudgetLoading(false)
-      // Clear budget_plan when switching away from non-billable or clearing department
-      if (isNonBillable) {
-        setValues((v) => ({ ...v, budget_plan: '' }))
-      }
-      return
-    }
-    let cancelled = false
-    void (async () => {
-      setInternalBudgetLoading(true)
-      setInternalBudgetError(null)
-      const res = await loadInternalHiringBudgetForDepartment(Number(values.required_department))
-      if (cancelled) return
-      if (res.ok) {
-        setInternalBudget(res.budget)
-        if (res.budget) {
-          // Auto-set budget_plan from resolved internal budget
-          setValues((v) => ({ ...v, budget_plan: String(res.budget!.id) }))
-        } else {
-          setValues((v) => ({ ...v, budget_plan: '' }))
-          setInternalBudgetError(
-            'No active internal hiring budget is configured for this department. Create one before submitting this MRF.',
-          )
-        }
-      } else {
-        setInternalBudget(null)
-        setValues((v) => ({ ...v, budget_plan: '' }))
-        setInternalBudgetError(res.error)
-      }
-      setInternalBudgetLoading(false)
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [isNonBillable, values.required_department])
-
-  // Block submission if non-billable MRF has no internal budget or is still loading
-  const internalBudgetBlocking =
-    isNonBillable && values.required_department && !internalBudget
-
   const deptSelectDisabled = !!(submitting || departmentLookupError)
   const canSubmit =
     !submitting &&
@@ -321,9 +270,7 @@ export function MRFForm({
     !requiredByError &&
     !clientFieldsError &&
     !lookupError &&
-    !requiredDepartmentError &&
-    !internalBudgetBlocking &&
-    !internalBudgetLoading
+    !requiredDepartmentError
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -468,47 +415,7 @@ export function MRFForm({
         </div>
       ) : null}
 
-      {/* Internal hiring budget card for non-billable MRFs */}
-      {isNonBillable && values.required_department && !isClientMrfUi ? (
-        <div className="rounded-panel border border-app-border bg-app-muted/30 p-4">
-          <p className="text-xs font-semibold uppercase tracking-widest text-app-subtle">
-            Internal Hiring Budget
-          </p>
-          {internalBudgetLoading ? (
-            <div className="mt-2 flex items-center gap-2 text-sm text-app-secondary">
-              <Spinner className="h-4 w-4" />
-              <span>Resolving budget...</span>
-            </div>
-          ) : internalBudgetError ? (
-            <div className="mt-2 rounded border border-status-danger/30 bg-status-danger/5 p-3">
-              <p className="text-sm text-status-danger">{internalBudgetError}</p>
-            </div>
-          ) : internalBudget ? (
-            <div className="mt-2 space-y-1 text-sm">
-              <p className="font-medium text-app-text">
-                {internalBudget.name}
-                <span className="ml-1 font-mono text-xs text-app-secondary">
-                  ({internalBudget.code})
-                </span>
-              </p>
-              <div className="grid gap-1 text-xs sm:grid-cols-2">
-                <p className="text-app-secondary">
-                  Total: {formatMoneyAmount(internalBudget.amount, internalBudget.currency ?? 'INR')}
-                </p>
-                <p className="text-app-secondary">
-                  Reserved: {formatMoneyAmount(internalBudget.reserved_amount ?? null, internalBudget.currency ?? 'INR')}
-                </p>
-                <p className="text-app-secondary">
-                  Committed: {formatMoneyAmount(internalBudget.committed_amount ?? null, internalBudget.currency ?? 'INR')}
-                </p>
-                <p className="text-app-secondary">
-                  Available: {formatMoneyAmount(internalBudget.available_amount ?? null, internalBudget.currency ?? 'INR')}
-                </p>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+
 
       {!clientFacingRequester ? (
         <Select

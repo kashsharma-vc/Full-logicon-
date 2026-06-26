@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from django.utils import timezone
-from .models import Site, DailyRoute, RouteStop, VisitLog, SiteVisitFormTemplate, AdHocMeeting
+from .models import Site, DailyRoute, RouteStop, VisitLog, AdHocMeeting, FormTemplate
 
 class SiteSerializer(serializers.ModelSerializer):
     class Meta:
@@ -119,7 +119,12 @@ class VisitLogSerializer(serializers.ModelSerializer):
 
 class SiteVisitFormTemplateSerializer(serializers.ModelSerializer):
     class Meta:
-        model = SiteVisitFormTemplate
+        model = FormTemplate
+        fields = ['id', 'name', 'schema', 'created_at', 'updated_at', 'is_active']
+
+class MOMFormTemplateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FormTemplate
         fields = ['id', 'name', 'schema', 'created_at', 'updated_at', 'is_active']
 
 from .models import AuditLog
@@ -355,3 +360,10 @@ class AdHocMeetingSerializer(serializers.ModelSerializer):
     def get_journey_traffic_condition(self, obj):
         data = self._get_journey_data(obj)
         return data['traffic_condition'] if data else None
+
+from .models import FormTemplate
+
+class FormTemplateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FormTemplate
+        fields = '__all__'

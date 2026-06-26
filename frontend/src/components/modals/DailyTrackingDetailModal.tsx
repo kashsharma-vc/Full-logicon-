@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 import { useQuery } from "@tanstack/react-query";
 import {
   X,
@@ -37,6 +39,7 @@ import {
   SkipForward,
   FastForward,
   RotateCcw,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,6 +87,7 @@ interface TaskEntry {
   proofUrl?: string;
   reportData?: any;
   notes: string;
+  clientName?: string;
   location?: string;
   coordinates?: { lat: number; lng: number };
   distance?: number;
@@ -387,6 +391,7 @@ export function DailyTrackingDetailModal({
     proofUrl: t.attachment_url,
     reportData: t.report_data,
     notes: t.notes || (t.client_name ? `Client: ${t.client_name}` : ''),
+    clientName: t.client_name,
     distance: t.distance_km || 0,
     fuelExpense: t.fuel_cost || 0,
     fuelApproved: t.fuel_approved,
@@ -513,6 +518,20 @@ export function DailyTrackingDetailModal({
 
   const replayPosition = getCurrentReplayPosition();
 
+  // Fetch all available dynamic form templates created by the admin
+  const { data: dynamicFormTemplates } = useQuery({
+    queryKey: ['admin-form-templates'],
+    queryFn: async () => {
+      try {
+        const response = await api.get('/field-tracking/admin/form-templates/');
+        return Array.isArray(response) ? response : (response.data || []);
+      } catch (e) {
+        console.error("Failed to fetch dynamic form templates", e);
+        return [];
+      }
+    }
+  });
+
   const filteredTasks = tasks.filter((task: TaskEntry) => {
     const matchesSearch =
       task.taskName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -522,8 +541,204 @@ export function DailyTrackingDetailModal({
     return matchesSearch && matchesStatus;
   });
 
-  const handleExport = (format: "csv" | "pdf" | "excel") => {
-    console.log(`Exporting as ${format}...`);
+  const loadImage = (url: string): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = "Anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(e);
+      img.src = url;
+    });
+  };
+
+  const handleExport = async (format: "csv" | "pdf" | "excel") => {
+    if (format === "pdf") {
+      try {
+        const doc = new jsPDF("p", "pt", "a4");
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const margin = 40;
+        let yPos = 40;
+
+        const employeeLoc = employeeData?.current_location;
+        const employeeName = employeeData?.employee_name || employee?.name || "Employee";
+
+        // --- TITLE ---
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(20);
+        doc.text("LOGICON", margin, yPos);
+        
+        doc.setFontSize(14);
+        doc.setTextColor(100, 100, 100);
+        doc.text("Daily Tracking & Activity Report", margin, yPos + 20);
+        
+        doc.setFontSize(10);
+        doc.text(`Generated: ${new Date().toLocaleString()}`, pageWidth - margin, yPos, { align: "right" });
+        yPos += 50;
+
+        // --- EMPLOYEE INFO ---
+        autoTable(doc, {
+          startY: yPos,
+          theme: "grid",
+          headStyles: { fillColor: [41, 128, 185], textColor: 255 },
+          bodyStyles: { textColor: 50 },
+          head: [["Employee Name", "Role", "Department", "Date", "Check-In", "Check-Out"]],
+          body: [
+            [
+              employeeName,
+              employee?.role || "Employee",
+              employee?.department || "N/A",
+              date,
+              employee?.checkInTime || "-",
+              employee?.checkOutTime || "Active"
+            ]
+          ]
+        });
+        yPos = (doc as any).lastAutoTable.finalY + 30;
+
+        // --- TASKS TABLE ---
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(12);
+        doc.setTextColor(0, 0, 0);
+        doc.text("Tasks & Activities Summary", margin, yPos);
+        yPos += 15;
+
+        const tasksBody = filteredTasks.map((t: any) => [
+          t.taskName,
+          t.taskType,
+          t.status,
+          t.startTime || t.time || "-",
+          t.distance ? `${t.distance} km` : "-",
+          t.notes || "-"
+        ]);
+
+        autoTable(doc, {
+          startY: yPos,
+          theme: "striped",
+          headStyles: { fillColor: [52, 73, 94] },
+          head: [["Task Name", "Type", "Status", "Time", "Distance", "Notes"]],
+          body: tasksBody
+        });
+        yPos = (doc as any).lastAutoTable.finalY + 30;
+
+        // --- DETAILED REPORTS & CHECKLISTS ---
+        const tasksWithReports = filteredTasks.filter((t: any) => t.reportData);
+        if (tasksWithReports.length > 0) {
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(14);
+          doc.setTextColor(0, 0, 0);
+          doc.text("Detailed Forms & Checklists", margin, yPos);
+          yPos += 20;
+
+          for (const t of tasksWithReports) {
+            if (yPos > doc.internal.pageSize.getHeight() - 100) {
+              doc.addPage();
+              yPos = 40;
+            }
+
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(11);
+            doc.setTextColor(41, 128, 185);
+            doc.text(`Task: ${t.taskName} (${t.taskType})`, margin, yPos);
+            yPos += 10;
+
+            let reportBody: any[] = [];
+            const formatKey = (key: string) => key.replace(/_/g, " ").replace(/\b\w/g, l => l.toUpperCase());
+
+            const flattenObject = async (obj: any, prefix = '') => {
+              for (const [key, value] of Object.entries(obj)) {
+                if (key.toLowerCase() === 'data' && typeof value === 'string') {
+                  try {
+                    const parsed = JSON.parse(value);
+                    await flattenObject(parsed, prefix);
+                    continue;
+                  } catch(e) {}
+                }
+                
+                const formattedKey = prefix ? `${prefix} - ${formatKey(key)}` : formatKey(key);
+                
+                if (typeof value === 'object' && value !== null) {
+                  if ('answer' in value || 'comment' in value) {
+                    let text = [];
+                    if ((value as any).answer) text.push(`Answer: ${(value as any).answer}`);
+                    if ((value as any).comment) text.push(`Comment: ${(value as any).comment}`);
+                    reportBody.push([formattedKey, text.join("\\n") || "-"]);
+                  } else {
+                    await flattenObject(value, formattedKey);
+                  }
+                } else {
+                  if (typeof value === 'string' && (value.startsWith('{') || value.startsWith('['))) {
+                     try {
+                        const parsed = JSON.parse(value);
+                        if (typeof parsed === 'object' && parsed !== null) {
+                           await flattenObject(parsed, formattedKey);
+                           continue;
+                        }
+                     } catch(e) {}
+                  }
+                  
+                  if (typeof value === 'string' && value.match(/^https?:\/\/.*\.(jpg|jpeg|png|gif|webp)/i)) {
+                    try {
+                      const img = await loadImage(value);
+                      let w = img.width;
+                      let h = img.height;
+                      const maxDim = 150;
+                      if (w > maxDim || h > maxDim) {
+                        const ratio = Math.min(maxDim/w, maxDim/h);
+                        w = w * ratio;
+                        h = h * ratio;
+                      }
+                      reportBody.push([formattedKey, { content: "", image: img, imgW: w, imgH: h, styles: { minCellHeight: h + 10 } }]);
+                    } catch(e) {
+                      reportBody.push([formattedKey, value]); 
+                    }
+                  } else {
+                    reportBody.push([formattedKey, String(value || "-")]);
+                  }
+                }
+              }
+            };
+
+            if (typeof t.reportData === 'object' && t.reportData !== null) {
+              await flattenObject(t.reportData);
+            } else if (typeof t.reportData === 'string') {
+              try {
+                const parsed = JSON.parse(t.reportData);
+                await flattenObject(parsed);
+              } catch(e) {
+                reportBody = [["Data", String(t.reportData)]];
+              }
+            } else {
+              reportBody = [["Data", String(t.reportData)]];
+            }
+
+            autoTable(doc, {
+              startY: yPos,
+              theme: "grid",
+              headStyles: { fillColor: [236, 240, 241], textColor: 0 },
+              head: [["Form Field / Question", "Response"]],
+              body: reportBody,
+              columnStyles: { 0: { fontStyle: 'bold', cellWidth: 150 } },
+              didDrawCell: function(data: any) {
+                if (data.column.index === 1 && data.cell.raw && data.cell.raw.image) {
+                  const raw = data.cell.raw;
+                  const y = data.cell.y + (data.cell.height - raw.imgH) / 2;
+                  doc.addImage(raw.image, data.cell.x + 5, y, raw.imgW, raw.imgH);
+                }
+              }
+            });
+            yPos = (doc as any).lastAutoTable.finalY + 20;
+          }
+        }
+        
+        doc.save(`Logicon_Tracking_Report_${employeeName.replace(/\s+/g, '_')}_${date}.pdf`);
+      } catch (err) {
+        console.error("PDF export failed", err);
+        alert("Failed to export PDF.");
+      }
+    } else {
+      console.log(`Exporting as ${format}...`);
+      alert(`${format.toUpperCase()} export is coming soon.`);
+    }
   };
 
   const handleApproveProof = (taskId: string) => {
@@ -964,35 +1179,58 @@ export function DailyTrackingDetailModal({
                                     </p>
                                   </TableCell>
                                   <TableCell className="text-right">
-                                    <div className="flex items-center justify-end gap-2 flex-wrap">
+                                    <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                                       {task.proofSubmitted && (
-                                        <Button
-                                          variant="outline"
-                                          size="sm"
-                                          className="h-7 text-xs bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 whitespace-nowrap"
-                                          onClick={(e) => {
-                                            e.stopPropagation(); // prevent row click from opening side-panel
-                                            setViewingReportTask(task);
-                                          }}
-                                        >
-                                          <FileText className="w-3.5 h-3.5 mr-1" />
-                                          View Form
-                                        </Button>
+                                        <DropdownMenu>
+                                          <DropdownMenuTrigger asChild>
+                                            <Button
+                                              variant="outline"
+                                              size="sm"
+                                              className="h-8 text-xs bg-primary/5 text-primary border-primary/20 hover:bg-primary/10"
+                                              onClick={(e) => e.stopPropagation()}
+                                            >
+                                              <FileText className="w-3.5 h-3.5 mr-1.5" />
+                                              View Checklists
+                                              <ChevronDown className="w-3.5 h-3.5 ml-1" />
+                                            </Button>
+                                          </DropdownMenuTrigger>
+                                          <DropdownMenuContent align="end">
+                                            {/* Hardcoded Standard Checklists */}
+                                            <DropdownMenuItem onClick={(e) => {
+                                              e.stopPropagation();
+                                              setViewingReportTask({ ...task, viewType: 'visit' } as any);
+                                            }}>
+                                              <FileText className="w-4 h-4 mr-2" />
+                                              Site Visit Form
+                                            </DropdownMenuItem>
+
+                                            <DropdownMenuItem onClick={(e) => {
+                                              e.stopPropagation();
+                                              setViewingReportTask({ ...task, viewType: 'mom' } as any);
+                                            }}>
+                                              <FileText className="w-4 h-4 mr-2" />
+                                              MOM Checklist
+                                            </DropdownMenuItem>
+
+                                            {/* Dynamic Custom Checklists from Form Builder */}
+                                            {dynamicFormTemplates && dynamicFormTemplates.length > 0 && (
+                                              <>
+                                                <div className="h-px bg-border my-1 mx-2" /> {/* separator */}
+                                                {dynamicFormTemplates.map((template: any) => (
+                                                  <DropdownMenuItem key={template.id} onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setViewingReportTask({ ...task, viewType: template.id.toString() } as any);
+                                                  }}>
+                                                    <FileText className="w-4 h-4 mr-2" />
+                                                    {template.name || template.title || `Custom Form ${template.id}`}
+                                                  </DropdownMenuItem>
+                                                ))}
+                                              </>
+                                            )}
+                                          </DropdownMenuContent>
+                                        </DropdownMenu>
                                       )}
-                                      {/* {task.isMeeting && task.fuelExpense > 0 && !task.fuelApproved && (
-                                        <Button
-                                          variant="outline"
-                                          size="sm"
-                                          className="h-8 text-xs bg-warning/10 text-warning hover:bg-warning/20 border-warning/20"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            console.log(`Approving fuel for task ${task.id}`);
-                                          }}
-                                        >
-                                          <Fuel className="w-3.5 h-3.5 mr-1" />
-                                          Approve Fuel
-                                        </Button>
-                                      )} */}
+                                      
                                       {task.isMeeting && task.fuelApproved && (
                                         <Badge variant="outline" className="bg-success/10 text-success border-success/20">
                                           Fuel Approved
@@ -1000,26 +1238,28 @@ export function DailyTrackingDetailModal({
                                       )}
 
                                       {task.proofSubmitted && (
-                                        <div className="flex items-center justify-end gap-1 border-l border-border pl-2 ml-2">
+                                        <div className="flex items-center gap-1">
                                           <Button
                                             variant="ghost"
                                             size="icon"
-                                            className="h-8 w-8 text-success hover:bg-success/10"
+                                            className="h-8 w-8 text-success hover:bg-success/10 hover:text-success"
                                             onClick={(e) => {
                                               e.stopPropagation();
                                               handleApproveProof(task.id);
                                             }}
+                                            title="Approve"
                                           >
                                             <CheckCircle2 className="w-4 h-4" />
                                           </Button>
                                           <Button
                                             variant="ghost"
                                             size="icon"
-                                            className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                                            className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
                                             onClick={(e) => {
                                               e.stopPropagation();
                                               handleRejectProof(task.id);
                                             }}
+                                            title="Reject"
                                           >
                                             <XCircle className="w-4 h-4" />
                                           </Button>
@@ -1198,9 +1438,11 @@ export function DailyTrackingDetailModal({
                   <ReportViewModal
                     isOpen={!!viewingReportTask}
                     onClose={() => setViewingReportTask(null)}
-                    reportData={viewingReportTask.reportData || {}}
-                    siteName={viewingReportTask.taskName.replace('Check-in: ', '')}
-                    attachmentUrl={viewingReportTask.proofUrl}
+                    reportData={viewingReportTask?.reportData}
+                    siteName={viewingReportTask?.taskName || ""}
+                    attachmentUrl={viewingReportTask?.proofUrl}
+                    reportType={(viewingReportTask as any)?.viewType || (viewingReportTask?.taskType === 'Meeting' ? 'meeting' : 'visit')}
+                    meetingDetails={viewingReportTask}
                   />
                 )}
 

@@ -21,7 +21,7 @@ import type {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-type ResponseValue = 'approved' | 'rejected' | 'revision_required' | 'negotiation_required'
+type ResponseValue = 'approved' | 'rejected' | 'negotiation_required'
 
 const RESPONSE_OPTIONS: {
   value: ResponseValue
@@ -41,12 +41,7 @@ const RESPONSE_OPTIONS: {
     desc: 'Decline the proposal',
     variant: 'danger',
   },
-  {
-    value: 'revision_required',
-    label: 'Request Revision',
-    desc: 'Request changes before approval',
-    variant: 'warning',
-  },
+
   {
     value: 'negotiation_required',
     label: 'Negotiate',
@@ -58,7 +53,7 @@ const RESPONSE_OPTIONS: {
 const RESPONSE_LABELS: Record<string, string> = {
   approved: 'Approved',
   rejected: 'Rejected',
-  revision_required: 'Revision requested',
+
   negotiation_required: 'Negotiation requested',
 }
 
@@ -198,7 +193,7 @@ function validateForm(form: FormState): Record<string, string> {
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.respondent_email)) {
     errors.respondent_email = 'Please enter a valid email address.'
   }
-  const needsRemarks = ['rejected', 'revision_required', 'negotiation_required'].includes(form.response ?? '')
+  const needsRemarks = ['rejected', 'negotiation_required'].includes(form.response ?? '')
   if (needsRemarks && !form.remarks.trim()) {
     errors.remarks = 'Please provide your remarks for this decision.'
   }
@@ -788,7 +783,7 @@ export function PublicProposalResponsePage() {
           <div>
             <label htmlFor="resp-remarks" className="mb-1 block text-sm font-medium text-app-text">
               Remarks
-              {['rejected', 'revision_required', 'negotiation_required'].includes(form.response) ? (
+              {['rejected', 'negotiation_required'].includes(form.response) ? (
                 <span className="text-status-danger"> *</span>
               ) : (
                 <span className="ml-1 text-xs font-normal text-app-subtle">(optional for approval)</span>

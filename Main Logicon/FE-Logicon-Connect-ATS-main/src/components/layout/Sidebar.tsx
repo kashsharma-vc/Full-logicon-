@@ -1,4 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom'
+import { Activity, MapPin, FileText, Settings, Database } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/authStore'
 import { buildNavGroups } from '@/components/layout/navConfig'
 import { cn } from '@/lib/cn'
@@ -111,37 +112,72 @@ export function Sidebar({ className, onNavigate }: { className?: string; onNavig
             </div>
           </div>
         ))}
-        {/* Field Tracking SSO Link */}
+        {/* Field Tracking Links */}
         {getNavPersona(me) !== 'client' && (
           <div key="FieldTracking">
             <div className="mb-2 flex items-center gap-2 px-3">
               <span className="h-4 w-0.5 animate-pulse rounded-full bg-brand-500" aria-hidden />
-              <p className="text-[11px] font-bold uppercase tracking-wider text-nav-label/90">External Modules</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-nav-label/90">Field Tracking</p>
             </div>
             <div className="flex flex-col gap-0.5">
               <NavLink
                 to="/field-tracking"
+                end
                 onClick={onNavigate}
                 className={({ isActive }) => shellNavLinkClassName(isActive)}
               >
                 {({ isActive }) => (
                   <>
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="24"
-                      height="24"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className={shellNavIconClassName(isActive)}
-                    >
-                      <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
-                      <circle cx="12" cy="10" r="3" />
-                    </svg>
-                    <span className="truncate">Field Tracking</span>
+                    <Activity className={shellNavIconClassName(isActive)} aria-hidden />
+                    <span className="truncate">Tracking Dashboard</span>
+                  </>
+                )}
+              </NavLink>
+              <NavLink
+                to="/field-tracking/tracking-sites"
+                onClick={onNavigate}
+                className={({ isActive }) => shellNavLinkClassName(isActive)}
+              >
+                {({ isActive }) => (
+                  <>
+                    <MapPin className={shellNavIconClassName(isActive)} aria-hidden />
+                    <span className="truncate">Tracking Sites</span>
+                  </>
+                )}
+              </NavLink>
+              <NavLink
+                to="/field-tracking/tracking-history"
+                onClick={onNavigate}
+                className={({ isActive }) => shellNavLinkClassName(isActive)}
+              >
+                {({ isActive }) => (
+                  <>
+                    <FileText className={shellNavIconClassName(isActive)} aria-hidden />
+                    <span className="truncate">Route History</span>
+                  </>
+                )}
+              </NavLink>
+              <NavLink
+                to="/field-tracking/audit-logs"
+                onClick={onNavigate}
+                className={({ isActive }) => shellNavLinkClassName(isActive)}
+              >
+                {({ isActive }) => (
+                  <>
+                    <Database className={shellNavIconClassName(isActive)} aria-hidden />
+                    <span className="truncate">Audit Logs</span>
+                  </>
+                )}
+              </NavLink>
+              <NavLink
+                to="/field-tracking/master-setup"
+                onClick={onNavigate}
+                className={({ isActive }) => shellNavLinkClassName(isActive)}
+              >
+                {({ isActive }) => (
+                  <>
+                    <Settings className={shellNavIconClassName(isActive)} aria-hidden />
+                    <span className="truncate">Master Setup</span>
                   </>
                 )}
               </NavLink>

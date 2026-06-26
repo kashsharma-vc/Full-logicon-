@@ -1,3 +1,4 @@
+import { safeSessionStorage } from '../utils/storage';
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -142,15 +143,15 @@ function SalesPortalContent() {
   const [showNotifications, setShowNotifications] = useState(false);
   
   // Get logged-in user info
-  const userName = sessionStorage.getItem("userName") || "Sales Executive";
-  const userEmail = sessionStorage.getItem("userEmail") || "";
+  const userName = safeSessionStorage.getItem("userName") || "Sales Executive";
+  const userEmail = safeSessionStorage.getItem("userEmail") || "";
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", isDark);
   }, [isDark]);
 
   const handleLogout = () => {
-    sessionStorage.clear();
+    safeSessionStorage.clear();
     navigate("/login");
   };
 

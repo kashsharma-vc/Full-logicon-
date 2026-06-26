@@ -1,3 +1,4 @@
+import { safeLocalStorage } from '../utils/storage';
 import axios from 'axios';
 import { API_BASE_URL } from '@/config';
 
@@ -10,7 +11,7 @@ const api = axios.create({
 
 // Request interceptor - ready for when we integrate authentication
 api.interceptors.request.use((config) => {
-  // E.g., const token = localStorage.getItem('accessToken');
+  // E.g., const token = safeLocalStorage.getItem('accessToken');
   // if (token) {
   //   config.headers.Authorization = `Bearer ${token}`;
   // }

@@ -1572,26 +1572,36 @@ export function MasterSetupTab() {
 
   return (
     <div className="space-y-6">
-      {/* Master Type Tabs */}
-      <div className="glass-card p-2 flex flex-wrap gap-2">
-        {masterTabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeMaster === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveMaster(tab.id as MasterType)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-                isActive
-                  ? "bg-primary text-primary-foreground shadow-lg"
-                  : "hover:bg-muted text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {tab.label}
-            </button>
-          );
-        })}
+      {/* Master Type Tabs - Redesigned */}
+      <div className="relative w-full">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-2 mb-2 border-b border-border">
+          {masterTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeMaster === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveMaster(tab.id as MasterType)}
+                className={`relative flex items-center gap-2 px-4 py-3 rounded-t-xl text-sm font-medium transition-all shrink-0 ${
+                  isActive
+                    ? "text-primary bg-primary/5"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${isActive ? "text-primary" : "text-muted-foreground"}`} />
+                {tab.label}
+                {isActive && (
+                  <motion.div
+                    layoutId="activeMasterTab"
+                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary"
+                    initial={false}
+                    transition={{ type: "spring", stiffness: 500, damping: 30 }}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Content */}

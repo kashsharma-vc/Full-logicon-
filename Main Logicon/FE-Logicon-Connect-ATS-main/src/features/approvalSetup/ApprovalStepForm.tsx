@@ -211,36 +211,13 @@ export function ApprovalStepForm({
         ) : null}
       </fieldset>
 
-      <fieldset className="space-y-2 rounded-panel border border-app-border bg-app-muted p-3">
-        <legend className="text-sm font-medium text-app-text">Request changes</legend>
-        <label className="flex items-center gap-2 text-sm text-app-secondary">
-          <input type="radio" name="rc" checked={reqCh.final} onChange={() => setReqCh({ final: true, code: '' })} disabled={submitting} />
-          End as rejected
-        </label>
-        <label className="flex items-center gap-2 text-sm text-app-secondary">
-          <input type="radio" name="rc" checked={!reqCh.final} onChange={() => setReqCh({ final: false, code: reqCh.code })} disabled={submitting} />
-          Send back to step
-        </label>
-        {!reqCh.final ? (
-          <Select id="as_rc_code" label="Target step" value={reqCh.code} onChange={(e) => setReqCh({ final: false, code: e.target.value })} disabled={submitting}>
-            <option value="">Select step</option>
-            {otherStepOptions.map((o) => (
-              <option key={o.code} value={o.code}>
-                {o.label}
-              </option>
-            ))}
-          </Select>
-        ) : null}
-      </fieldset>
+
 
       <label className="flex items-center gap-2 text-sm text-app-secondary">
         <input type="checkbox" checked={requires_comment_on_reject} onChange={(e) => setRcr(e.target.checked)} disabled={submitting} />
         Reject comment required
       </label>
-      <label className="flex items-center gap-2 text-sm text-app-secondary">
-        <input type="checkbox" checked={requires_comment_on_request_changes} onChange={(e) => setRcrc(e.target.checked)} disabled={submitting} />
-        Request changes comment required
-      </label>
+
       <Input
         id="as_sla"
         label="SLA hours (optional)"

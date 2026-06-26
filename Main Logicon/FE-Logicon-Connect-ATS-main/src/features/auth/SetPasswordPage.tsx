@@ -224,6 +224,17 @@ export function SetPasswordPage() {
             disabled={submitting}
           />
           {passwordMismatch ? <p className="text-xs text-red-200">{passwordMismatch}</p> : null}
+          
+          <div className="rounded border border-[var(--login-rail-subtle)] bg-brand-900/50 p-3">
+            <p className="text-xs font-medium text-white/90">Password requirements:</p>
+            <ul className="mt-1 list-inside list-disc text-xs text-[var(--login-rail-subtle)]">
+              <li>At least 8 characters long</li>
+              <li>One uppercase letter (A-Z)</li>
+              <li>One lowercase letter (a-z)</li>
+              <li>One number (0-9)</li>
+              <li>One special character (e.g., @, #, $)</li>
+            </ul>
+          </div>
 
           <button
             type="submit"

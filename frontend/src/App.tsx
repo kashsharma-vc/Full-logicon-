@@ -1,9 +1,12 @@
+import { safeSessionStorage } from './utils/storage';
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { MasterDataProvider } from "./contexts/MasterDataContext";
+import { ThemeProvider } from "./contexts/ThemeProvider";
+import { useEffect } from "react";
 
 import Index from "./pages/Index";
 import Login from "./pages/Login";
@@ -25,13 +28,13 @@ const queryClient = new QueryClient({
 });
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const isLoggedIn = sessionStorage.getItem("isAdminLoggedIn") === "true";
+  const isLoggedIn = safeSessionStorage.getItem("isAdminLoggedIn") === "true";
   return isLoggedIn ? <>{children}</> : <Navigate to="/login" replace />;
 };
 
 const AdminProtectedRoute = ({ children, allowedRoles = ["ADMIN", "admin"] }: { children: React.ReactNode, allowedRoles?: string[] }) => {
-  const isLoggedIn = sessionStorage.getItem("isAdminLoggedIn") === "true";
-  const rawRole = sessionStorage.getItem("userRole") || "";
+  const isLoggedIn = safeSessionStorage.getItem("isAdminLoggedIn") === "true";
+  const rawRole = safeSessionStorage.getItem("userRole") || "";
   
   // Normalize roles
   const normalizedRole = rawRole.toUpperCase();
@@ -45,12 +48,52 @@ const AdminProtectedRoute = ({ children, allowedRoles = ["ADMIN", "admin"] }: { 
 };
 
 const SalesProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const userRole = sessionStorage.getItem("userRole");
+  const userRole = safeSessionStorage.getItem("userRole");
   const isLoggedIn = userRole === "sales";
   return isLoggedIn ? <>{children}</> : <Navigate to="/login" replace />;
 };
 
-import { ThemeProvider } from "./contexts/ThemeProvider";
+const SSOHandler = ({ children }: { children: React.ReactNode }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const token = params.get("token");
+    const isEmbedded = params.get("embedded");
+    if (isEmbedded === "true") {
+      safeSessionStorage.setItem("isEmbedded", "true");
+      document.body.setAttribute("data-embedded", "true");
+    } else if (safeSessionStorage.getItem("isEmbedded") === "true") {
+      document.body.setAttribute("data-embedded", "true");
+    }
+    if (token) {
+      try {
+        // Decode JWT payload (handle Base64Url encoding)
+        let base64Url = token.split('.')[1];
+        let base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        const payloadStr = atob(base64);
+        const payload = JSON.parse(payloadStr);
+        
+        safeSessionStorage.setItem("token", token);
+        safeSessionStorage.setItem("isAdminLoggedIn", "true");
+        
+        if (payload.is_staff || payload.user_type?.toLowerCase() === 'internal') {
+          safeSessionStorage.setItem("userRole", "ADMIN");
+        } else {
+          safeSessionStorage.setItem("userRole", payload.user_type?.toUpperCase() || "USER");
+        }
+
+        // Clean URL
+        navigate(location.pathname, { replace: true });
+      } catch (e) {
+        console.error("Invalid token format in SSO", e);
+      }
+    }
+  }, [location, navigate]);
+
+  return <>{children}</>;
+};
 
 const App = () => (
   <ThemeProvider defaultTheme="system" storageKey="field-senses-theme">
@@ -60,73 +103,75 @@ const App = () => (
           <Toaster />
           <Sonner />
           <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              
-              <Route
-                path="/"
-                element={
-                  <ProtectedRoute>
-                    <Index />
-                  </ProtectedRoute>
-                }
-              />
+            <SSOHandler>
+              <Routes>
+                <Route path="/login" element={<Login />} />
+                
+                <Route
+                  path="/"
+                  element={
+                    <ProtectedRoute>
+                      <Index />
+                    </ProtectedRoute>
+                  }
+                />
 
-              <Route
-                path="/master-setup"
-                element={
-                  <AdminProtectedRoute>
-                    <MasterSetup />
-                  </AdminProtectedRoute>
-                }
-              />
+                <Route
+                  path="/master-setup"
+                  element={
+                    <AdminProtectedRoute>
+                      <MasterSetup />
+                    </AdminProtectedRoute>
+                  }
+                />
 
-              <Route
-                path="/tracking-sites"
-                element={
-                  <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
-                    <TrackingSites />
-                  </AdminProtectedRoute>
-                }
-              />
+                <Route
+                  path="/tracking-sites"
+                  element={
+                    <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
+                      <TrackingSites />
+                    </AdminProtectedRoute>
+                  }
+                />
 
-              <Route
-                path="/tracking-history"
-                element={
-                  <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
-                    <TrackingHistory />
-                  </AdminProtectedRoute>
-                }
-              />
+                <Route
+                  path="/tracking-history"
+                  element={
+                    <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
+                      <TrackingHistory />
+                    </AdminProtectedRoute>
+                  }
+                />
 
-              <Route
-                path="/audit-logs"
-                element={
-                  <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
-                    <AuditLogs />
-                  </AdminProtectedRoute>
-                }
-              />
+                <Route
+                  path="/audit-logs"
+                  element={
+                    <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
+                      <AuditLogs />
+                    </AdminProtectedRoute>
+                  }
+                />
 
-              <Route
-                path="/employee/:id"
-                element={
-                  <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
-                    <EmployeeProfile />
-                  </AdminProtectedRoute>
-                }
-              />
+                <Route
+                  path="/employee/:id"
+                  element={
+                    <AdminProtectedRoute allowedRoles={["ADMIN", "MANAGER"]}>
+                      <EmployeeProfile />
+                    </AdminProtectedRoute>
+                  }
+                />
 
-              <Route
-                path="/sales-portal"
-                element={
-                  <SalesProtectedRoute>
-                    <SalesPortal />
-                  </SalesProtectedRoute>
-                }
-              />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
+                <Route
+                  path="/sales-portal"
+                  element={
+                    <SalesProtectedRoute>
+                      <SalesPortal />
+                    </SalesProtectedRoute>
+                  }
+                />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </SSOHandler>
           </BrowserRouter>
         </TooltipProvider>
       </MasterDataProvider>

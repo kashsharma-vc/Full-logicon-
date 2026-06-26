@@ -1,3 +1,4 @@
+import { safeSessionStorage } from '../../utils/storage';
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Users, FolderKanban, MapPin, AlertTriangle, TrendingUp, TrendingDown, Loader2 } from "lucide-react";
@@ -20,10 +21,12 @@ function KPICard({ title, value, subtitle, icon, trend, delay = 0, isLoading, co
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay }}
-      className="kpi-card"
+      whileHover={{ y: -5, scale: 1.02 }}
+      transition={{ duration: 0.4, delay, type: "spring", bounce: 0.4 }}
+      className="kpi-card group cursor-pointer"
     >
-      <div className="flex items-start justify-between">
+      <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
+      <div className="flex items-start justify-between relative z-10">
         <div className="flex-1">
           <p className="text-sm font-medium text-muted-foreground mb-1">{title}</p>
           {isLoading ? (
@@ -52,8 +55,11 @@ function KPICard({ title, value, subtitle, icon, trend, delay = 0, isLoading, co
             </div>
           )}
         </div>
-        <div className={`w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center ${color}`}>
-          {icon}
+        <div className={`relative w-12 h-12 rounded-2xl bg-background/50 backdrop-blur-sm flex items-center justify-center ${color} shadow-[0_4px_12px_rgba(0,0,0,0.05)] group-hover:shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 border border-white/20 overflow-hidden`}>
+          <div className="absolute inset-0 bg-current opacity-10" />
+          <motion.div whileHover={{ rotate: [0, -10, 10, 0] }} transition={{ duration: 0.5 }}>
+            {icon}
+          </motion.div>
         </div>
       </div>
     </motion.div>
@@ -79,7 +85,10 @@ export function KPICards() {
           apiClient.get('/ops/alerts/?resolved=False').catch(() => [])
         ]);
 
-        setEmployeeCount(Array.isArray(employees) ? employees.length : 0);
+        const filteredEmployees = Array.isArray(employees) 
+          ? employees.filter((emp: any) => emp.id !== 'admin' && emp.employeeId !== 'admin' && !(emp.fullName || '').toLowerCase().includes('admin'))
+          : [];
+        setEmployeeCount(filteredEmployees.length);
         
         const liveArr = Array.isArray(liveData) ? liveData : [];
         setOnlineCount(liveArr.filter((t: any) => t.status !== "Offline").length);
@@ -136,7 +145,7 @@ export function KPICards() {
     },
   ];
 
-  const userRole = sessionStorage.getItem("userRole") || "";
+  const userRole = safeSessionStorage.getItem("userRole") || "";
   const filteredKpis = userRole === "EMPLOYEE" || userRole === "SALES_EXEC" || userRole === "WH_MGR" ? kpis.slice(1) : kpis;
 
   return (

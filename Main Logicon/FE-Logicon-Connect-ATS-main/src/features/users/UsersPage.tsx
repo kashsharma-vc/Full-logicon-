@@ -1,7 +1,7 @@
-﻿import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Search } from 'lucide-react'
-import { listUsers, type UserRow, createUser, updateUser, deactivateUser } from '@/api/users'
+import { listUsers, type UserRow, createUser, updateUser, deactivateUser, sendPasswordResetLink } from '@/api/users'
 import { useAuthStore } from '@/features/auth/authStore'
 import { CAP, hasAnyCapability } from '@/lib/capabilities'
 import { Button } from '@/components/ui/Button'
@@ -57,6 +57,7 @@ export function UsersPage() {
   const [drawerMode, setDrawerMode] = useState<'create' | 'edit'>('create')
   const [editing, setEditing] = useState<UserRow | null>(null)
   const [formSubmitting, setFormSubmitting] = useState(false)
+  const [resetSubmitting, setResetSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [formFieldErrors, setFormFieldErrors] = useState<Partial<Record<keyof UserFormValues, string>>>({})
   const formId = useMemo(() => `user-form-${drawerMode}`, [drawerMode])
@@ -143,6 +144,7 @@ export function UsersPage() {
           user_type: values.user_type,
           is_active: values.is_active,
           is_invited: values.is_invited,
+          department: values.department,
           password: values.password.trim() || undefined,
         })
       } else if (editing) {
@@ -155,6 +157,7 @@ export function UsersPage() {
           user_type: values.user_type,
           is_active: values.is_active,
           is_invited: values.is_invited,
+          department: values.department,
         })
       }
       closeDrawer()
@@ -165,6 +168,21 @@ export function UsersPage() {
       setFormFieldErrors(parsed.fields as Partial<Record<keyof UserFormValues, string>>)
     } finally {
       setFormSubmitting(false)
+    }
+  }
+
+  async function handleSendResetLink() {
+    if (!editing) return
+    setResetSubmitting(true)
+    setFormError(null)
+    try {
+      const res = await sendPasswordResetLink(editing.id)
+      alert(res.detail || 'Password reset link sent.')
+    } catch (err: unknown) {
+      const parsed = parseApiError(err, 'Failed to send reset link.')
+      setFormError(parsed.message)
+    } finally {
+      setResetSubmitting(false)
     }
   }
 
@@ -304,6 +322,7 @@ export function UsersPage() {
                 <TR>
                   <TH>User</TH>
                   <TH>Type</TH>
+                  <TH>Department</TH>
                   <TH>Status</TH>
                   <TH>Phone</TH>
                   <TH>Employee</TH>
@@ -322,6 +341,13 @@ export function UsersPage() {
                     </TD>
                     <TD>
                       <Badge variant={badgeVariantForUserType(u.user_type)}>{userTypeLabel(u.user_type)}</Badge>
+                    </TD>
+                    <TD className="text-sm text-app-secondary">
+                      {u.department_name ? (
+                        <span title={u.department_code || ''}>{u.department_name}</span>
+                      ) : (
+                        '-'
+                      )}
                     </TD>
                     <TD>
                       {u.is_active ? <Badge variant="success">Active</Badge> : <Badge variant="danger">Inactive</Badge>}
@@ -389,13 +415,26 @@ export function UsersPage() {
         title={drawerMode === 'create' ? 'Create user' : 'Edit user'}
         description={drawerMode === 'create' ? 'Create a new user in this organization.' : 'Update user details.'}
         footer={
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="secondary" onClick={closeDrawer} disabled={formSubmitting}>
-              Cancel
-            </Button>
-            <Button type="submit" form={formId} disabled={formSubmitting}>
-              {formSubmitting ? 'Saving...' : 'Save'}
-            </Button>
+          <div className="flex w-full items-center justify-between">
+            <div>
+              {drawerMode === 'edit' && editing && (
+                <Button 
+                  variant="secondary" 
+                  onClick={handleSendResetLink} 
+                  disabled={formSubmitting || resetSubmitting}
+                >
+                  {resetSubmitting ? 'Sending...' : 'Send Password Reset Link'}
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={closeDrawer} disabled={formSubmitting || resetSubmitting}>
+                Cancel
+              </Button>
+              <Button type="submit" form={formId} disabled={formSubmitting || resetSubmitting}>
+                {formSubmitting ? 'Saving...' : 'Save'}
+              </Button>
+            </div>
           </div>
         }
       >
@@ -417,6 +456,7 @@ export function UsersPage() {
                   user_type: editing.user_type,
                   is_active: editing.is_active,
                   is_invited: editing.is_invited,
+                  department: editing.department,
                 }
               : undefined
           }

@@ -284,7 +284,7 @@ export function MRFLineItemsTable({
                 <TH>{isBillable ? 'Headcount / billing' : 'Headcount'}</TH>
                 <TH>Site role requirement</TH>
                 <TH>Wage</TH>
-                <TH>Budget plan</TH>
+                <TH>{isBillable ? 'Budget plan' : 'Internal baseline'}</TH>
                 {showReadinessCols ? (
                   <>
                     <TH>Remaining</TH>
@@ -339,12 +339,32 @@ export function MRFLineItemsTable({
                     />
                   </TD>
                   <TD className="text-xs text-app-secondary">
-                    <div className="font-medium text-app-text">{lineItemBudgetPlanSummary(r, parentMrf)}</div>
-                    {r.budget_min || r.budget_max ? (
-                      <div className="mt-0.5 text-app-subtle">
-                        Range: {r.budget_min ?? '?'} ? {r.budget_max ?? '?'}
-                      </div>
-                    ) : null}
+                    {isBillable ? (
+                      <>
+                        <div className="font-medium text-app-text">{lineItemBudgetPlanSummary(r, parentMrf)}</div>
+                        {r.budget_min || r.budget_max ? (
+                          <div className="mt-0.5 text-app-subtle">
+                            Range: {r.budget_min ?? '?'} - {r.budget_max ?? '?'}
+                          </div>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <div className="font-medium text-app-text">
+                          Gross: {r.internal_requested_monthly_gross ? formatMoneyAmount(r.internal_requested_monthly_gross, 'INR') : '—'}
+                        </div>
+                        {r.internal_budget_variance && Number(r.internal_budget_variance) > 0 ? (
+                          <div className="mt-1 space-y-0.5">
+                            <div className="text-[10px] font-medium text-status-warning">
+                              Variance: +{formatMoneyAmount(r.internal_budget_variance, 'INR')}
+                            </div>
+                            <div className="text-[10px] text-app-subtle truncate" title={r.internal_budget_variance_reason ?? 'None'}>
+                              Reason: {r.internal_budget_variance_reason ?? 'None'}
+                            </div>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
                   </TD>
                   {showReadinessCols ? (
                     <>

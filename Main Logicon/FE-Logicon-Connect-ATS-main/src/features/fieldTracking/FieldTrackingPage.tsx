@@ -1,22 +1,33 @@
 import { useAuthStore } from '@/features/auth/authStore'
+import { useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
 
 export function FieldTrackingPage() {
   const token = useAuthStore((state) => state.accessToken)
+  const params = useParams()
+  const subPath = params['*'] || ''
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [theme, setTheme] = useState(document.documentElement.classList.contains('dark') ? 'dark' : 'light');
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      const newTheme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+      setTheme(newTheme);
+      iframeRef.current?.contentWindow?.postMessage({ type: 'THEME_CHANGE', theme: newTheme }, '*');
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <div className="flex h-full w-full flex-col p-6">
-      <div className="mb-4">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Field Tracking</h1>
-        <p className="text-sm text-slate-500">Manage field operations, daily tracking, and live locations.</p>
-      </div>
-      <div className="relative min-h-[800px] flex-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <iframe
-          src={`http://127.0.0.1:8080/?token=${token}`}
-          className="absolute inset-0 h-full w-full border-0"
-          title="Field Senses Dashboard"
-          allow="geolocation; camera; microphone"
-        />
-      </div>
+    <div className="-m-4 lg:-m-6 h-[calc(100vh-4rem)] lg:h-[calc(100vh-4rem)] overflow-hidden bg-app-bg">
+      <iframe
+        ref={iframeRef}
+        src={`http://127.0.0.1:8080/${subPath}?token=${token}&embedded=true&theme=${theme}`}
+        className="h-full w-full border-0"
+        title="Field Senses Dashboard"
+        allow="geolocation; camera; microphone"
+      />
     </div>
   )
 }

@@ -1,6 +1,7 @@
+import { safeSessionStorage, safeLocalStorage } from '../../utils/storage';
 import { API_ROOT } from "@/config";
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Settings,
@@ -57,12 +58,21 @@ export function TopNavigation({
 }: TopNavigationProps) {
   const { isDark, setTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchQuery, setSearchQuery] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifications] = useState(3);
   
-  const rawRole = sessionStorage.getItem("userRole") || "employee";
-  const userName = sessionStorage.getItem("userName") || "User";
+  const [isEmbedded, setIsEmbedded] = useState(() => safeSessionStorage.getItem("isEmbedded") === "true");
+
+  useEffect(() => {
+    if (safeSessionStorage.getItem("isEmbedded") === "true") {
+      setIsEmbedded(true);
+    }
+  }, [location]);
+  
+  const rawRole = safeSessionStorage.getItem("userRole") || "employee";
+  const userName = safeSessionStorage.getItem("userName") || "User";
   
   // Normalize the backend roleCode to match our frontend tab permissions
   const userRole = ["ADMIN", "admin"].includes(rawRole) ? "admin" 
@@ -73,14 +83,14 @@ export function TopNavigation({
   const tabs = allTabs.filter(tab => tab.roles.includes(userRole) || tab.roles.includes("admin") && userRole === "admin");
 
   const handleLogout = () => {
-    sessionStorage.removeItem("isAdminLoggedIn");
+    safeSessionStorage.removeItem("isAdminLoggedIn");
     navigate("/login");
   };
 
   const { getEmployeeNameById } = useMasterData();
-  const userId = sessionStorage.getItem("userId") || "";
+  const userId = safeSessionStorage.getItem("userId") || "";
   const [lastAlertId, setLastAlertId] = useState<string | null>(null);
-  const [isMuted, setIsMuted] = useState(localStorage.getItem('notificationsMuted') === 'true');
+  const [isMuted, setIsMuted] = useState(safeLocalStorage.getItem('notificationsMuted') === 'true');
   
   // Use ref so polling intervals always have the latest value without re-creating intervals
   const isMutedRef = useRef(isMuted);
@@ -90,7 +100,7 @@ export function TopNavigation({
     const val = !isMuted;
     setIsMuted(val);
     isMutedRef.current = val;
-    localStorage.setItem('notificationsMuted', String(val));
+    safeLocalStorage.setItem('notificationsMuted', String(val));
   };
 
   // Poll for general alerts (new employee, money alert, etc.)
@@ -147,6 +157,9 @@ export function TopNavigation({
     setMobileMenuOpen(false);
   };
 
+  if (isEmbedded) {
+    return null;
+  }
   return (
     <header className="fixed top-0 left-0 right-0 z-50">
       <div className="glass-card mx-4 mt-4 px-6 py-3">
@@ -168,7 +181,9 @@ export function TopNavigation({
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
-                <button
+                <motion.button
+                  whileHover={{ scale: 1.05 }}
+                  whileTap={{ scale: 0.95 }}
                   key={tab.id}
                   onClick={() => handleTabClick(tab.id, tab.path)}
                   title={tab.label}
@@ -178,7 +193,7 @@ export function TopNavigation({
                 >
                   <Icon className="w-4 h-4" />
                   <span className="hidden 2xl:inline text-xs">{tab.label}</span>
-                </button>
+                </motion.button>
               );
             })}
           </nav>

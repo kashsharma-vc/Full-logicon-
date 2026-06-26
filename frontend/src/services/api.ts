@@ -1,10 +1,11 @@
+import { safeSessionStorage } from '../utils/storage';
 import { API_BASE_URL } from '@/config';
 
 const getHeaders = () => {
   return {
     'Content-Type': 'application/json',
-    'X-User-Role': sessionStorage.getItem('userRole') || '',
-    'X-User-Id': sessionStorage.getItem('userId') || '',
+    'X-User-Role': safeSessionStorage.getItem('userRole') || '',
+    'X-User-Id': safeSessionStorage.getItem('userId') || '',
   };
 };
 

@@ -1,3 +1,4 @@
+import { safeSessionStorage, safeLocalStorage } from '../../utils/storage';
 import { API_ROOT } from "@/config";
 import { useState, useEffect } from "react";
 import { Bell, BellOff, Clock, CheckCircle2, AlertTriangle, UserCircle, MessageSquare, Calendar } from "lucide-react";
@@ -33,8 +34,8 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
   const [replyingToAlert, setReplyingToAlert] = useState<Alert | null>(null);
   const [replyText, setReplyText] = useState('');
   const { getEmployeeNameById } = useMasterData();
-  const userId = sessionStorage.getItem("userId") || "";
-  const [dismissedMeetingIds, setDismissedMeetingIds] = useState<string[]>(() => JSON.parse(localStorage.getItem(`dismissedMeetings_${userId}`) || "[]"));
+  const userId = safeSessionStorage.getItem("userId") || "";
+  const [dismissedMeetingIds, setDismissedMeetingIds] = useState<string[]>(() => JSON.parse(safeLocalStorage.getItem(`dismissedMeetings_${userId}`) || "[]"));
 
   // Re-fetch when opened, and on interval
   const fetchAlerts = async () => {
@@ -128,7 +129,7 @@ export function NotificationBell({ onNotificationClick, isMuted, onToggleMute }:
     } else if (alert.type === 'meeting' && alert.relatedEntityId) {
       const newDismissed = [...dismissedMeetingIds, alert.relatedEntityId];
       setDismissedMeetingIds(newDismissed);
-      localStorage.setItem(`dismissedMeetings_${userId}`, JSON.stringify(newDismissed));
+      safeLocalStorage.setItem(`dismissedMeetings_${userId}`, JSON.stringify(newDismissed));
       setAlerts(prev => prev.filter(a => a.id !== alert.id));
     } else {
       try {

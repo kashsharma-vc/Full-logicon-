@@ -969,15 +969,8 @@ function TimelineTab({
 
 // ─── Action tab ───────────────────────────────────────────────────────────────
 
-function commentHint(
-  canReject: boolean,
-  canRequestChanges: boolean,
-): string {
-  if (canReject && canRequestChanges) {
-    return 'Required to reject or request changes. Optional to approve.'
-  }
+function commentHint(canReject: boolean): string {
   if (canReject) return 'Required to reject. Optional to approve.'
-  if (canRequestChanges) return 'Required to request changes. Optional to approve.'
   return 'Optional.'
 }
 
@@ -1004,11 +997,7 @@ function TaskActionForm({
     setApiActionError(null)
     if (action !== 'approve') {
       if (!comment.trim()) {
-        setClientError(
-          action === 'reject'
-            ? 'A comment is required to reject.'
-            : 'A comment is required to request changes.',
-        )
+        setClientError('A comment is required to reject.')
         return
       }
     }
@@ -1028,7 +1017,7 @@ function TaskActionForm({
   }
 
   const anyAction =
-    actions.can_approve || actions.can_reject || actions.can_request_changes
+    actions.can_approve || actions.can_reject
 
   return (
     <div className="space-y-3">
@@ -1054,7 +1043,7 @@ function TaskActionForm({
           {/* Comment box */}
           <TaskSectionCard title="Comment">
             <p className="mb-2 text-xs text-app-subtle">
-              {commentHint(actions.can_reject, actions.can_request_changes)}
+              {commentHint(actions.can_reject)}
             </p>
             <textarea
               id="wf-task-drawer-comment"
@@ -1101,16 +1090,6 @@ function TaskActionForm({
                 onClick={() => void submit('reject')}
               >
                 Reject
-              </Button>
-            ) : null}
-            {actions.can_request_changes ? (
-              <Button
-                variant="secondary"
-                className="min-h-9"
-                disabled={submitting}
-                onClick={() => void submit('request_changes')}
-              >
-                Request changes
               </Button>
             ) : null}
           </div>

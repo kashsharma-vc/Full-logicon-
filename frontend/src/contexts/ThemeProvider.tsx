@@ -1,3 +1,4 @@
+import { safeLocalStorage } from '../utils/storage';
 import React, { createContext, useContext, useEffect, useState } from "react";
 
 type Theme = "dark" | "light" | "system";
@@ -28,11 +29,28 @@ export function ThemeProvider({
   storageKey = "vite-ui-theme",
   ...props
 }: ThemeProviderProps) {
-  const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme
-  );
+  const [theme, setTheme] = useState<Theme>(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlTheme = urlParams.get('theme');
+    if (urlTheme === 'dark' || urlTheme === 'light') return urlTheme as Theme;
+    return (safeLocalStorage.getItem(storageKey) as Theme) || defaultTheme;
+  });
   
   const [isDark, setIsDark] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'THEME_CHANGE') {
+        const newTheme = event.data.theme as Theme;
+        if (newTheme === 'dark' || newTheme === 'light') {
+          setTheme(newTheme);
+          safeLocalStorage.setItem(storageKey, newTheme);
+        }
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [storageKey]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -57,7 +75,7 @@ export function ThemeProvider({
   const value = {
     theme,
     setTheme: (theme: Theme) => {
-      localStorage.setItem(storageKey, theme);
+      safeLocalStorage.setItem(storageKey, theme);
       setTheme(theme);
     },
     isDark,

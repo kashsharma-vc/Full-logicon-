@@ -1,4 +1,4 @@
-﻿import { api } from '@/api/client'
+import { api } from '@/api/client'
 import { unwrapDrfResults, type DrfPaginated } from '@/types/api'
 
 export interface UserRow {
@@ -57,6 +57,7 @@ export interface CreateUserInput {
   is_active?: boolean
   is_invited?: boolean
   org?: number | null
+  department?: number | null
   password?: string
 }
 
@@ -67,8 +68,13 @@ export async function createUser(payload: CreateUserInput) {
 
 export type UpdateUserInput = Omit<CreateUserInput, 'username' | 'password'> & { password?: never }
 
-export async function updateUser(id: number, payload: UpdateUserInput) {
-  const { data } = await api.patch<UserRow>(`/api/accounts/users/${id}/`, payload)
+export async function updateUser(id: number, input: UpdateUserInput) {
+  const { data } = await api.patch<UserRow>(`/api/accounts/users/${id}/`, input)
+  return data
+}
+
+export async function sendPasswordResetLink(id: number): Promise<{ detail: string }> {
+  const { data } = await api.post<{ detail: string }>(`/api/accounts/users/${id}/send_reset_link/`)
   return data
 }
 

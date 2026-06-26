@@ -43,6 +43,7 @@ export interface CandidateRow {
   notice_period_days?: number | null
   current_company?: string | null
   current_role?: string | null
+  collar_type?: string | null
   source_reference?: string | null
   is_duplicate?: boolean
   duplicate_of?: number | null
@@ -89,6 +90,7 @@ export interface CandidateWriteInput {
   notice_period_days?: number | null
   current_company?: string
   current_role?: string
+  collar_type?: string
   source_reference?: string
 }
 
@@ -182,6 +184,7 @@ export interface ManualResumeIntakeInput {
   last_name: string
   phone: string
   email?: string
+  source?: string
   current_role?: string
   current_location?: string
   total_experience_years?: string | number | null
@@ -335,6 +338,7 @@ export interface ApplyReviewCandidateInput {
   total_experience_years?: string | number | null
   expected_ctc?: string | number | null
   current_ctc?: string | number | null
+  collar_type?: string
   notice_period_days?: number | null
 }
 

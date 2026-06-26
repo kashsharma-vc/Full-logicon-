@@ -1,3 +1,4 @@
+import { safeSessionStorage } from '../utils/storage';
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, Shield, ChevronRight, Info } from "lucide-react";
@@ -50,11 +51,11 @@ const Login = () => {
         return;
       }
 
-      sessionStorage.setItem("userRole", data.roleCode);
-      sessionStorage.setItem("userName", data.fullName || "User");
-      sessionStorage.setItem("employeeId", data.employeeId || "admin");
-      sessionStorage.setItem("userId", data.id || "admin");
-      sessionStorage.setItem("isAdminLoggedIn", "true");
+      safeSessionStorage.setItem("userRole", data.roleCode);
+      safeSessionStorage.setItem("userName", data.fullName || "User");
+      safeSessionStorage.setItem("employeeId", data.employeeId || "admin");
+      safeSessionStorage.setItem("userId", data.id || "admin");
+      safeSessionStorage.setItem("isAdminLoggedIn", "true");
       navigate("/");
 
     } catch (err) {

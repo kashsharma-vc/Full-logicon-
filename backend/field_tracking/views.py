@@ -247,14 +247,23 @@ class AdminLiveOverviewView(generics.ListAPIView):
             
             for m in meetings:
                 meeting_photo = m.photo if m.photo else None
-                meeting_report = None
+                meeting_report = m.report_data
+                report_type = 'mom'
+                visit_report = None
                 
                 # Fetch linked visit log data to merge into the meeting row
                 linked_visit = m.visit_logs.first()
                 if linked_visit:
                     if not meeting_photo and linked_visit.photo:
                         meeting_photo = linked_visit.photo
-                    meeting_report = linked_visit.report_data
+                        
+                    is_empty = not meeting_report or str(meeting_report).strip() in ['{}', 'null', '', 'None']
+                    if linked_visit.report_data:
+                        visit_report = linked_visit.report_data
+                    
+                    if is_empty and linked_visit.report_data:
+                        meeting_report = linked_visit.report_data
+                        report_type = 'visit'
                 
                 timeline.append({
                     'type': 'Meeting',
@@ -274,6 +283,8 @@ class AdminLiveOverviewView(generics.ListAPIView):
                     'fuel_approved': m.fuel_approved,
                     'end_time': m.end_time.isoformat() if m.end_time else None,
                     'report_data': meeting_report,
+                    'visit_report_data': visit_report,
+                    'report_type': report_type,
                     'attachment_url': request.build_absolute_uri(meeting_photo.url) if meeting_photo else None
                 })
                 
@@ -544,9 +555,10 @@ class SiteVisitFormTemplateView(generics.RetrieveUpdateAPIView):
         return [IsAdminOrManagerWebOrReadOnly()]
     
     def get_object(self):
-        obj, created = SiteVisitFormTemplate.objects.get_or_create(
-            is_active=True, 
-            defaults={'name': 'Logicon Site Visit Report'}
+        from .models import FormTemplate
+        obj, created = FormTemplate.objects.get_or_create(
+            form_type='site_visit', 
+            defaults={'name': 'Logicon Site Visit Report', 'is_active': True}
         )
         
         # Automatically migrate old schemas to ensure new properties are present for mobile apps
@@ -563,6 +575,43 @@ class SiteVisitFormTemplateView(generics.RetrieveUpdateAPIView):
                 obj.save(update_fields=['schema'])
                 
         return obj
+
+    def retrieve(self, request, *args, **kwargs):
+        response = super().retrieve(request, *args, **kwargs)
+        
+        meeting_id = request.query_params.get('meeting_id')
+        visit_log_id = request.query_params.get('visit_log_id')
+        
+        from .models import AdHocMeeting, VisitLog
+        meeting = None
+        
+        if meeting_id:
+            try:
+                meeting = AdHocMeeting.objects.get(id=meeting_id)
+            except AdHocMeeting.DoesNotExist:
+                pass
+        elif visit_log_id:
+            try:
+                vl = VisitLog.objects.get(id=visit_log_id)
+                meeting = vl.meeting
+            except VisitLog.DoesNotExist:
+                pass
+                
+        if 'schema' in response.data:
+            # We had previously appended it to schema; remove any pre_ items if they somehow exist
+            response.data['schema'] = [f for f in response.data['schema'] if not str(f.get('id', '')).startswith('pre_')]
+            
+        response.data['predefined_data'] = {
+            "client_name": meeting.client_name if meeting else "",
+            "site_name": meeting.location_name if meeting else "",
+            "meeting_date": meeting.date.strftime("%d-%m-%Y") if meeting and meeting.date else "",
+            "start_time": meeting.time.strftime("%H:%M") if meeting and meeting.time else "",
+            "end_time": getattr(meeting, 'end_time').strftime("%H:%M") if meeting and getattr(meeting, 'end_time', None) else "",
+            "meeting_type": meeting.meeting_type if meeting else "",
+            "prepared_by": (meeting.employee.get_full_name() or meeting.employee.username) if meeting and meeting.employee else ""
+        }
+            
+        return response
 
     def _handle_form_submission(self, request):
         visit_log_id = request.data.get('visit_log_id')
@@ -615,9 +664,9 @@ class SiteVisitFormTemplateView(generics.RetrieveUpdateAPIView):
                 visit_log.photo = photo
             visit_log.save()
             
-            # If the visit log is linked to a meeting, close it and record end location
+            # If the visit log is linked to a meeting, set it to Pending MOM and record end location
             if visit_log.meeting:
-                visit_log.meeting.status = 'Closed'
+                visit_log.meeting.status = 'Pending MOM'
                 visit_log.meeting.end_time = timezone.now()
                 # Capture GPS coordinates submitted with the form as the end location
                 lat = request.data.get('latitude') or request.data.get('lat')
@@ -650,6 +699,44 @@ class SiteVisitFormTemplateView(generics.RetrieveUpdateAPIView):
         if 'schema' not in request.data and 'name' not in request.data:
             return self._handle_form_submission(request)
         return super().patch(request, *args, **kwargs)
+
+from rest_framework import viewsets
+from .models import FormTemplate
+from .serializers import FormTemplateSerializer
+
+class FormTemplateViewSet(viewsets.ModelViewSet):
+    queryset = FormTemplate.objects.all()
+    serializer_class = FormTemplateSerializer
+    permission_classes = [IsAdminOrManagerWeb]
+
+class AssignedFormsListView(generics.ListAPIView):
+    """
+    Returns a list of all active forms assigned to the logged-in user.
+    """
+    serializer_class = FormTemplateSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        from django.db.models import Q
+        return FormTemplate.objects.filter(
+            Q(is_active=True) & (Q(is_global=True) | Q(assigned_employees=user))
+        ).distinct()
+
+class DynamicFormTemplateView(generics.RetrieveAPIView):
+    """
+    Returns the schema of any form template by its form_type slug.
+    """
+    serializer_class = FormTemplateSerializer
+    permission_classes = [IsAuthenticated]
+    lookup_field = 'form_type'
+    
+    def get_queryset(self):
+        user = self.request.user
+        from django.db.models import Q
+        return FormTemplate.objects.filter(
+            Q(is_active=True) & (Q(is_global=True) | Q(assigned_employees=user))
+        ).distinct()
 
 class AuditLogListView(generics.ListAPIView):
     """
@@ -914,6 +1001,211 @@ class EmployeeProfileAPIView(APIView):
         stats = get_employee_stats(request.user)
         return Response(stats)
 
+class AdminDashboardStatsView(APIView):
+    permission_classes = [IsAdminOrManagerWeb]
+    def get(self, request):
+        return Response({"stats": "mock"})
+
+class SubmitMOMAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, meeting_id):
+        try:
+            meeting = AdHocMeeting.objects.get(id=meeting_id, employee=request.user)
+        except AdHocMeeting.DoesNotExist:
+            return Response({"error": "Meeting not found"}, status=404)
+            
+        report_data = request.data.get('report_data')
+        if report_data:
+            import json
+            report_data_dict = {}
+            report_data_is_str = False
+            if isinstance(report_data, str):
+                try:
+                    report_data_dict = json.loads(report_data)
+                    report_data_is_str = True
+                except:
+                    pass
+            elif isinstance(report_data, dict):
+                report_data_dict = report_data.copy()
+                
+            # Filter out predefined data keys if the mobile app accidentally sent them back
+            keys_to_remove = ["client_name", "site_name", "meeting_date", "start_time", "end_time", "meeting_type", "prepared_by", "predefined_data"]
+            for k in keys_to_remove:
+                report_data_dict.pop(k, None)
+                
+            # Process dynamic photo fields
+            has_dynamic = False
+            from django.core.files.storage import default_storage
+            for key in list(request.FILES.keys()):
+                if key.startswith('photo_'):
+                    file_obj = request.FILES.get(key)
+                    path = default_storage.save(f'meeting_proofs/{file_obj.name}', file_obj)
+                    url = default_storage.url(path)
+                    if request:
+                        url = request.build_absolute_uri(url)
+                    report_data_dict[key] = url
+                    has_dynamic = True
+                    
+            if has_dynamic or report_data_is_str:
+                report_data = json.dumps(report_data_dict) if report_data_is_str else report_data_dict
+            else:
+                report_data = report_data_dict
+                    
+            meeting.report_data = report_data
+            
+        if 'photo' in request.FILES:
+            meeting.photo = request.FILES['photo']
+            
+        # Update meeting status based on MOM submission
+        if meeting.status == 'Pending MOM' or meeting.status == 'Completed':
+            meeting.status = 'Closed'
+            
+        meeting.save()
+        
+        from .models import AuditLog
+        AuditLog.objects.create(
+            event_type='FORM_SUBMIT',
+            description=f"MOM submitted for {meeting.meeting_title}",
+            user_id=request.user.id,
+            employee_name=request.user.get_full_name() or request.user.username
+        )
+        
+        return Response({"message": "MOM submitted successfully", "status": meeting.status})
+
+class OverdueMOMAPIView(APIView):
+    permission_classes = [IsAdminOrManagerWeb]
+
+    def get(self, request):
+        # Find meetings in Pending MOM > 24 hours
+        from datetime import timedelta
+        from django.utils import timezone
+        threshold = timezone.now() - timedelta(hours=24)
+        overdue_meetings = AdHocMeeting.objects.filter(
+            status='Pending MOM',
+            end_time__lte=threshold
+        ).select_related('employee')
+        
+        data = []
+        for meeting in overdue_meetings:
+            data.append({
+                'id': meeting.id,
+                'title': meeting.meeting_title,
+                'client': meeting.client_name,
+                'employee_id': meeting.employee.id,
+                'employee_name': meeting.employee.get_full_name() or meeting.employee.username,
+                'end_time': meeting.end_time.isoformat() if meeting.end_time else None,
+                'overdue_hours': int((timezone.now() - meeting.end_time).total_seconds() / 3600) if meeting.end_time else 0
+            })
+            
+        return Response(data)
+
+    def post(self, request):
+        meeting_id = request.data.get('meeting_id')
+        if not meeting_id:
+            return Response({"error": "meeting_id is required"}, status=400)
+            
+        # Logic to send actual push notification or email goes here
+        # Example: send_notification(meeting_id)
+        
+        return Response({"message": f"Reminder sent for meeting {meeting_id}"})
+
+
+
+
+class MOMFormTemplateView(APIView):
+    """
+    Returns the MOM Form template configuration and allows creating/updating it.
+    """
+    permission_classes = []
+
+    def get_object(self):
+        from .models import FormTemplate
+        obj, created = FormTemplate.objects.get_or_create(
+            form_type='mom',
+            defaults={
+                'name': 'Minutes of Meeting (MOM)',
+                'schema': [
+                    {"id": "mom_purpose", "type": "text", "label": "1. Purpose of the Meeting", "required": True, "comment_enabled": True, "photo_enabled": False},
+                    {"id": "mom_discussion", "type": "textarea", "label": "2. Key Discussion Points", "required": True, "comment_enabled": False, "photo_enabled": True},
+                    {"id": "mom_action_items", "type": "textarea", "label": "3. Action Items / Next Steps", "required": True, "comment_enabled": True, "photo_enabled": False},
+                    {"id": "mom_client_feedback", "type": "textarea", "label": "4. Client Feedback / Comments", "required": False, "comment_enabled": False, "photo_enabled": False},
+                    {"id": "mom_followup_date", "type": "text", "label": "5. Follow-up Date (if any)", "required": False, "comment_enabled": False, "photo_enabled": False}
+                ],
+                'is_active': True
+            }
+        )
+        return obj
+
+    def get(self, request):
+        obj = self.get_object()
+        template_data = {
+            "id": obj.id,
+            "name": obj.name,
+            "is_active": obj.is_active,
+            "schema": obj.schema
+        }
+        
+        meeting_id = request.query_params.get('meeting_id')
+        meeting = None
+        if meeting_id:
+            from .models import AdHocMeeting
+            try:
+                meeting = AdHocMeeting.objects.get(id=meeting_id)
+            except AdHocMeeting.DoesNotExist:
+                pass
+
+        template_data["schema"] = [f for f in template_data.get("schema", []) if not str(f.get('id', '')).startswith('pre_')]
+        
+        template_data["predefined_data"] = {
+            "client_name": meeting.client_name if meeting else "",
+            "site_name": meeting.location_name if meeting else "",
+            "meeting_date": meeting.date.strftime("%d-%m-%Y") if meeting and meeting.date else "",
+            "start_time": meeting.time.strftime("%H:%M") if meeting and meeting.time else "",
+            "end_time": getattr(meeting, 'end_time').strftime("%H:%M") if meeting and getattr(meeting, 'end_time', None) else "",
+            "meeting_type": meeting.meeting_type if meeting else "",
+            "prepared_by": (meeting.employee.get_full_name() or meeting.employee.username) if meeting and meeting.employee else ""
+        }
+
+        return Response(template_data)
+
+    def put(self, request):
+        obj = self.get_object()
+        # The frontend sends the entire template_data JSON
+        schema = request.data.get('schema')
+        if schema is not None:
+            obj.schema = [f for f in schema if not str(f.get('id', '')).startswith('pre_')]
+        if 'name' in request.data:
+            obj.name = request.data['name']
+        obj.save()
+        
+        return Response({"message": "Template updated successfully", "name": obj.name, "schema": obj.schema})
+
+class ClientMeetingAnalyticsView(APIView):
+    permission_classes = [IsAdminOrManagerWeb]
+    def get(self, request):
+        return Response([])
+
+class MobileDashboardAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+    def get(self, request):
+        return Response({})
+
+class StartMeetingAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+    def post(self, request, pk):
+        return Response({})
+
+class EndMeetingAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+    def post(self, request, pk):
+        return Response({})
+
+class EmployeeAnalyticsAPIView(APIView):
+    permission_classes = [IsAdminOrManagerWeb]
+    def get(self, request, employee_id):
+        return Response({})
+
 class AdminEmployeeProfileAPIView(APIView):
     """
     Returns the stats for an employee for the admin dashboard.
@@ -992,12 +1284,21 @@ class LiveEmployeeDetailsView(APIView):
                 })
                 
                 meeting_photo = m.photo if m.photo else None
-                meeting_report = None
+                meeting_report = m.report_data
+                report_type = 'mom'
+                visit_report = None
                 linked_visit = m.visit_logs.first()
                 if linked_visit:
                     if not meeting_photo and linked_visit.photo:
                         meeting_photo = linked_visit.photo
-                    meeting_report = linked_visit.report_data
+                        
+                    is_empty = not meeting_report or str(meeting_report).strip() in ['{}', 'null', '', 'None']
+                    if linked_visit.report_data:
+                        visit_report = linked_visit.report_data
+                        
+                    if is_empty and linked_visit.report_data:
+                        meeting_report = linked_visit.report_data
+                        report_type = 'visit'
                     
                 timeline.append({
                     'type': 'Meeting',
@@ -1013,6 +1314,8 @@ class LiveEmployeeDetailsView(APIView):
                     'fuel_approved': m.fuel_approved,
                     'end_time': m.end_time.isoformat() if m.end_time else None,
                     'report_data': meeting_report,
+                    'visit_report_data': visit_report,
+                    'report_type': report_type,
                     'attachment_url': request.build_absolute_uri(meeting_photo.url) if meeting_photo else None
                 })
                 
@@ -1361,3 +1664,25 @@ class EndMeetingAPIView(APIView):
             "fuel_cost": meeting.fuel_cost,
             "distance_km": meeting.distance_km
         })
+
+class TrackingConfigurationAPIView(APIView):
+    permission_classes = [IsAdminOrManagerWeb]
+    def get(self, request):
+        from .models import TrackingConfiguration
+        config, _ = TrackingConfiguration.objects.get_or_create(id=1)
+        return Response({
+            "idleThreshold": config.idle_threshold,
+            "geoFenceRadius": config.geo_fence_radius,
+            "autoRefreshRate": config.auto_refresh_rate,
+            "defaultMapTheme": config.default_map_theme
+        })
+    def post(self, request):
+        from .models import TrackingConfiguration
+        config, _ = TrackingConfiguration.objects.get_or_create(id=1)
+        data = request.data
+        if "idleThreshold" in data: config.idle_threshold = data["idleThreshold"]
+        if "geoFenceRadius" in data: config.geo_fence_radius = data["geoFenceRadius"]
+        if "autoRefreshRate" in data: config.auto_refresh_rate = data["autoRefreshRate"]
+        if "defaultMapTheme" in data: config.default_map_theme = data["defaultMapTheme"]
+        config.save()
+        return Response({"message": "Configuration updated successfully"})

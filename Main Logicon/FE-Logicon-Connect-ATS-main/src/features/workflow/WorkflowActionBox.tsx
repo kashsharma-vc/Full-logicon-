@@ -46,9 +46,7 @@ export function WorkflowActionBox({
     if (action !== 'approve') {
       const t = comment.trim()
       if (!t) {
-        setClientError(
-          action === 'reject' ? 'Comment is required to reject.' : 'Comment is required to request changes.',
-        )
+        setClientError('Comment is required to reject.')
         return
       }
     }
@@ -78,7 +76,7 @@ export function WorkflowActionBox({
       <p className="text-sm font-semibold text-app-text">Step actions</p>
       <p className="mt-1 text-xs text-app-secondary">
         If you are assigned to this step, you can act here even without separate approve/reject capabilities (the API
-        enforces access). Reject and request changes require a comment.
+        enforces access). Reject requires a comment.
       </p>
 
       {apiActionError ? (
@@ -99,7 +97,7 @@ export function WorkflowActionBox({
       <div className="mt-4 space-y-3">
         <Input
           id="wf_act_comment"
-          label="Comment (required for reject / request changes)"
+          label="Comment (required for reject)"
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           disabled={submitting}
@@ -113,11 +111,6 @@ export function WorkflowActionBox({
           {showReject ? (
             <Button variant="danger" className="min-h-9" disabled={submitting} onClick={() => void submit('reject')}>
               Reject
-            </Button>
-          ) : null}
-          {showRequestChanges ? (
-            <Button variant="secondary" className="min-h-9" disabled={submitting} onClick={() => void submit('request_changes')}>
-              Request changes
             </Button>
           ) : null}
         </div>
